@@ -1,7 +1,7 @@
 {
-  "name": "FORMA — неправильные глаголы",
+  "name": "FORMA — тренажёры английского",
   "short_name": "FORMA",
-  "description": "Карточки, тест, письмо и словарь для 88 неправильных английских глаголов.",
+  "description": "Три тренажёра: неправильные глаголы, Academic English и Past Tenses.",
   "lang": "ru",
   "start_url": "/",
   "display": "standalone",

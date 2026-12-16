@@ -18,6 +18,7 @@ async function seedStorage(page, overrides) {
     mode: "cards",
     known: [],
     quizBest: {},
+    tripleBest: {},
     writeBest: {},
     ...overrides,
   };
@@ -29,7 +30,7 @@ async function seedStorage(page, overrides) {
 }
 
 async function verbFromPrompt(page) {
-  const inf = (await page.locator(".writing-prompt-main").innerText()).trim();
+  const inf = (await page.locator("#panel-write .writing-prompt-main").innerText()).trim();
   return page.evaluate((needle) => {
     const verb = window.FORMA_VERBS.find((item) => item.inf === needle);
     const first = (value) => value.split("/")[0].split(",")[0].trim();
@@ -43,9 +44,9 @@ test("loads the complete 88-verb dataset and core UI", async ({ page }) => {
 
   await expect(page).toHaveTitle(/FORMA/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Учите формы");
-  await expect(page.locator(".range-card")).toHaveCount(3);
-  await expect(page.locator(".study-count strong")).toContainText("01");
-  await expect(page.locator(".study-count strong")).toContainText("40");
+  await expect(page.locator("#trainer-irregular .range-card")).toHaveCount(3);
+  await expect(page.locator("#panel-cards .study-count strong")).toContainText("01");
+  await expect(page.locator("#panel-cards .study-count strong")).toContainText("40");
 
   const data = await page.evaluate(() => window.FORMA_VERBS);
   expect(data).toHaveLength(88);
@@ -123,9 +124,9 @@ test("completes the flashcard round and shows the final state", async ({ page })
   await page.locator('#panel-cards [data-action="study-flip"]').click();
   await page.locator('#panel-cards [data-action="study-know"]').click();
 
-  await expect(page.locator(".completion-card h3")).toHaveText("Весь список пройден.");
+  await expect(page.locator("#panel-cards .completion-card h3")).toHaveText("Весь список пройден.");
   await expect(page.locator(".header-progress-text strong")).toHaveText("88");
-  await expect(page.locator(".completion-actions")).toContainText("Пройти тест");
+  await expect(page.locator("#panel-cards .completion-actions")).toContainText("Пройти тест");
   expect(errors).toEqual([]);
 });
 
@@ -136,8 +137,8 @@ test("answers a full quiz round and stores the best score", async ({ page }) => 
   await page.locator('[data-action="quiz-start"]').click();
 
   for (let index = 0; index < 10; index += 1) {
-    await page.locator(".quiz-option").first().click();
-    await expect(page.locator(".feedback")).toBeVisible();
+    await page.locator("#panel-quiz .quiz-option").first().click();
+    await expect(page.locator("#panel-quiz .feedback")).toBeVisible();
     await page.locator('[data-action="quiz-next"]').click();
   }
 
@@ -146,7 +147,7 @@ test("answers a full quiz round and stores the best score", async ({ page }) => 
   expect(resultHeading.length).toBeGreaterThan(3);
 
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
-  const score = Number(await page.locator(".result-score strong").innerText());
+  const score = Number(await page.locator("#panel-quiz .result-score strong").innerText());
   expect(stored.quizBest.part1).toBe(score);
 
   await page.locator('[data-mode="cards"][data-scroll="true"]').click();
@@ -165,7 +166,7 @@ test("checks a full writing round and stores the best score", async ({ page }) =
     await page.locator("#write-past").fill(verb.past);
     await page.locator("#write-pp").fill(verb.pp);
     await page.locator("#write-check").click();
-    await expect(page.locator(".writing-feedback")).toContainText("Обе формы верны");
+    await expect(page.locator("#panel-write .writing-feedback")).toContainText("Обе формы верны");
     await page.locator('[data-action="write-next"]').click();
   }
 
@@ -188,11 +189,11 @@ test("writing validation, answer normalization and reveal", async ({ page }) => 
   await page.locator("#write-past").fill(`  ${verb.past.toUpperCase()}  `);
   await page.locator("#write-pp").fill(verb.pp.toUpperCase());
   await page.locator("#write-check").click();
-  await expect(page.locator(".writing-feedback")).toContainText("Обе формы верны");
+  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Обе формы верны");
   await page.locator('[data-action="write-next"]').click();
 
   await page.locator('[data-action="write-reveal"]').click();
-  await expect(page.locator(".writing-feedback")).toContainText("Правильный ответ");
+  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Правильный ответ");
   expect(errors).toEqual([]);
 });
 
@@ -226,6 +227,7 @@ test("info dialog is centered and reset progress clears all local state", async 
   await seedStorage(page, {
     known: [1, 2, 3],
     quizBest: { part1: 8 },
+    tripleBest: { part1: 7 },
     writeBest: { part1: 9 },
   });
 
@@ -247,6 +249,7 @@ test("info dialog is centered and reset progress clears all local state", async 
   const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
   expect(stored.known).toEqual([]);
   expect(stored.quizBest).toEqual({});
+  expect(stored.tripleBest).toEqual({});
   expect(stored.writeBest).toEqual({});
   expect(errors).toEqual([]);
 });
@@ -264,7 +267,8 @@ test.describe("mobile", () => {
     }));
     expect(overflow.scrollWidth).toBe(overflow.clientWidth);
     await expect(page.getByRole("button", { name: "О списке" })).toBeVisible();
-    await expect(page.locator(".main-nav")).toBeHidden();
+    await expect(page.locator(".main-nav")).toBeVisible();
+    await expect(page.locator(".trainer-tab")).toHaveCount(3);
 
     await page.locator("[data-open-info]").click();
     await expect(page.locator("#info-dialog")).toBeVisible();

@@ -22,10 +22,16 @@
 
   const STORAGE_KEY = "forma-irregular-verbs-v1";
   const RANGE_KEYS = ["part1", "part2", "all"];
-  const MODE_KEYS = ["cards", "quiz", "write", "dictionary"];
+  const MODE_KEYS = ["cards", "quiz", "triples", "write", "dictionary"];
   const QUIZ_LENGTH = 10;
+  const TRIPLE_LENGTH = 10;
   const WRITE_LENGTH = 10;
   const QUIZ_TYPES = ["meaning", "forms", "infinitive"];
+  const TRIPLE_ROLES = [
+    { key: "inf", label: "Infinitive", trKey: "infTr" },
+    { key: "past", label: "Past Simple", trKey: "pastTr" },
+    { key: "pp", label: "Participle II", trKey: "ppTr" },
+  ];
   const ALL_FORM_NUMBERS = VERBS.map((verb) => verb.number);
   const VERB_BY_NUMBER = new Map(VERBS.map((verb) => [verb.number, verb]));
 
@@ -58,6 +64,10 @@
     quiz: {
       label: "Тест",
       hint: "10 смешанных вопросов по выбранному диапазону.",
+    },
+    triples: {
+      label: "3 формы",
+      hint: "Показываем русское слово — выберите три правильные формы из шести.",
     },
     write: {
       label: "Письмо",
@@ -97,6 +107,7 @@
       mode: "cards",
       known: [],
       quizBest: {},
+      tripleBest: {},
       writeBest: {},
     };
 
@@ -114,6 +125,7 @@
         mode: MODE_KEYS.includes(parsed.mode) ? parsed.mode : fallback.mode,
         known,
         quizBest: sanitizeBests(parsed.quizBest),
+        tripleBest: sanitizeBests(parsed.tripleBest),
         writeBest: sanitizeBests(parsed.writeBest),
       };
     } catch (error) {
@@ -128,9 +140,11 @@
     mode: persisted.mode,
     known: new Set(persisted.known),
     quizBest: persisted.quizBest,
+    tripleBest: persisted.tripleBest,
     writeBest: persisted.writeBest,
     study: null,
     quiz: null,
+    triples: null,
     writing: null,
     dictionary: {
       query: "",
@@ -147,6 +161,7 @@
           mode: state.mode,
           known: [...state.known].sort((a, b) => a - b),
           quizBest: state.quizBest,
+          tripleBest: state.tripleBest,
           writeBest: state.writeBest,
         })
       );
@@ -457,7 +472,7 @@
   }
 
   function updateRangeUI() {
-    $$(".range-card").forEach((card) => {
+    $$("#trainer-irregular .range-card").forEach((card) => {
       const active = card.dataset.range === state.range;
       card.classList.toggle("is-active", active);
       card.setAttribute("aria-pressed", String(active));
@@ -470,20 +485,13 @@
   }
 
   function updateModeUI() {
-    $$(".mode-tab").forEach((tab) => {
+    $$("#trainer-irregular .mode-tab").forEach((tab) => {
       const active = tab.dataset.mode === state.mode;
       tab.setAttribute("aria-selected", String(active));
       tab.tabIndex = active ? 0 : -1;
     });
 
-    $$(".main-nav-link").forEach((link) => {
-      const active = link.dataset.mode === state.mode;
-      link.classList.toggle("is-active", active);
-      if (active) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    });
-
-    $$(".panel").forEach((panel) => {
+    $$("#trainer-irregular .panel").forEach((panel) => {
       panel.hidden = panel.dataset.panel !== state.mode;
     });
 
@@ -510,6 +518,9 @@
       case "quiz":
         renderQuiz();
         break;
+      case "triples":
+        renderTriples();
+        break;
       case "write":
         renderWriting();
         break;
@@ -532,6 +543,7 @@
     state.dictionary.filter = "all";
     startStudy("learn");
     resetQuiz();
+    resetTriples();
     resetWriting();
     persistState();
     renderAll();
@@ -1387,6 +1399,442 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Triples: Russian translation → choose the three forms
+  // ---------------------------------------------------------------------------
+  function resetTriples() {
+    state.triples = {
+      stage: "start",
+      questions: [],
+      index: 0,
+      correct: 0,
+      wrong: [],
+      selected: [],
+      checked: false,
+      currentCorrect: false,
+    };
+  }
+
+  function currentTripleQuestion() {
+    if (!state.triples || !state.triples.questions.length) return null;
+    return state.triples.questions[state.triples.index];
+  }
+
+  function buildTripleQuestion(verb, pool) {
+    const others = shuffle(pool.filter((item) => item.number !== verb.number));
+    const options = [];
+
+    for (const role of TRIPLE_ROLES) {
+      const correctText = verb[role.key];
+      options.push({
+        roleKey: role.key,
+        roleLabel: role.label,
+        text: correctText,
+        isCorrect: true,
+      });
+
+      let distractor = null;
+      for (const other of others) {
+        const candidate = other[role.key];
+        if (
+          candidate !== correctText &&
+          !options.some(
+            (option) => option.roleKey === role.key && option.text === candidate
+          )
+        ) {
+          distractor = candidate;
+          break;
+        }
+      }
+
+      if (!distractor) {
+        outer: for (const other of others) {
+          for (const altRole of TRIPLE_ROLES) {
+            const candidate = other[altRole.key];
+            if (
+              candidate !== correctText &&
+              !options.some(
+                (option) => option.roleKey === role.key && option.text === candidate
+              )
+            ) {
+              distractor = candidate;
+              break outer;
+            }
+          }
+        }
+      }
+
+      if (!distractor) {
+        distractor = `—${verb.number}`;
+      }
+
+      options.push({
+        roleKey: role.key,
+        roleLabel: role.label,
+        text: distractor,
+        isCorrect: false,
+      });
+    }
+
+    return {
+      verbNumber: verb.number,
+      options: shuffle(options),
+    };
+  }
+
+  function startTriplesRound() {
+    const pool = getRangeVerbs(state.range);
+    const picked = sample(pool, TRIPLE_LENGTH);
+    const questions = picked.map((verb) => buildTripleQuestion(verb, pool));
+
+    state.triples = {
+      stage: "playing",
+      questions,
+      index: 0,
+      correct: 0,
+      wrong: [],
+      selected: [],
+      checked: false,
+      currentCorrect: false,
+    };
+
+    renderTriples({ focusOption: true });
+    announce(`Тренажёр «3 формы» начат. ${questions.length} вопросов.`);
+  }
+
+  function toggleTripleOption(optionIndex) {
+    const triples = state.triples;
+    if (!triples || triples.stage !== "playing" || triples.checked) return;
+    const question = currentTripleQuestion();
+    if (!question || optionIndex < 0 || optionIndex >= question.options.length) return;
+
+    if (triples.selected.includes(optionIndex)) {
+      triples.selected = triples.selected.filter((index) => index !== optionIndex);
+    } else {
+      if (triples.selected.length >= 3) return;
+      triples.selected = [...triples.selected, optionIndex];
+    }
+
+    renderTriples({ focusOptionIndex: optionIndex });
+  }
+
+  function checkTriples() {
+    const triples = state.triples;
+    if (!triples || triples.stage !== "playing" || triples.checked) return;
+    if (triples.selected.length !== 3) return;
+
+    const question = currentTripleQuestion();
+    if (!question) return;
+
+    const correctIndices = question.options
+      .map((option, index) => (option.isCorrect ? index : -1))
+      .filter((index) => index !== -1)
+      .sort((a, b) => a - b);
+    const selectedIndices = [...triples.selected].sort((a, b) => a - b);
+    const isCorrect =
+      correctIndices.length === selectedIndices.length &&
+      correctIndices.every((index, position) => index === selectedIndices[position]);
+
+    triples.checked = true;
+    triples.currentCorrect = isCorrect;
+
+    if (isCorrect) {
+      triples.correct += 1;
+    } else {
+      triples.wrong.push(question.verbNumber);
+    }
+
+    const verb = getVerb(question.verbNumber);
+    renderTriples({ focusNext: true });
+    announce(
+      isCorrect
+        ? `Верно. ${verb.inf} — ${verb.past} — ${verb.pp}.`
+        : `Неверно. Правильные формы: ${verb.past}, ${verb.pp}.`
+    );
+  }
+
+  function nextTriple() {
+    const triples = state.triples;
+    if (!triples || triples.stage !== "playing" || !triples.checked) return;
+
+    if (triples.index + 1 < triples.questions.length) {
+      triples.index += 1;
+      triples.checked = false;
+      triples.currentCorrect = false;
+      triples.selected = [];
+      renderTriples({ focusOption: true });
+      return;
+    }
+
+    triples.stage = "result";
+    const previousBest = state.tripleBest[state.range];
+    if (typeof previousBest !== "number" || triples.correct > previousBest) {
+      state.tripleBest[state.range] = triples.correct;
+    }
+    persistState();
+    renderTriples({ focusHeading: true });
+  }
+
+  function renderTriples(options = {}) {
+    const panel = $("#panel-triples");
+    if (!panel) return;
+
+    if (state.triples.stage === "start") {
+      panel.innerHTML = triplesStartHTML();
+      if (options.focusStart) focusAfterRender('[data-action="triple-start"]');
+      return;
+    }
+
+    if (state.triples.stage === "playing") {
+      panel.innerHTML = triplesPlayingHTML();
+      if (options.focusOptionIndex !== undefined) {
+        focusAfterRender(`#panel-triples [data-option="${options.focusOptionIndex}"]`);
+      } else if (options.focusOption) {
+        focusAfterRender("#panel-triples .triple-option");
+      }
+      if (options.focusNext) {
+        focusAfterRender('#panel-triples [data-action="triple-next"]');
+      }
+      return;
+    }
+
+    panel.innerHTML = triplesResultHTML();
+    if (options.focusHeading) focusAfterRender("#triple-result-title");
+  }
+
+  function triplesStartHTML() {
+    const meta = RANGE_META[state.range];
+    const best = state.tripleBest[state.range];
+    const hasBest = typeof best === "number";
+
+    return `
+      <div class="practice-start">
+        <div class="practice-copy">
+          <p class="eyebrow">3 формы · ${TRIPLE_LENGTH} вопросов</p>
+          <h3>Соберите три формы по русскому слову.</h3>
+          <p class="practice-lead">В каждом вопросе — русский перевод и шесть карточек с формами. Выберите Infinitive, Past Simple и Participle II: ровно три правильных варианта. Диапазон: ${escapeHtml(
+            meta.label
+          )}.</p>
+          <div class="practice-chips">
+            <span class="practice-chip">${icon("spark")} Русское слово</span>
+            <span class="practice-chip">${icon("spark")} 3 из 6</span>
+            <span class="practice-chip">${icon("spark")} 6 вариантов</span>
+          </div>
+          <div class="practice-best ${hasBest ? "" : "is-empty"}">
+            ${icon(hasBest ? "check-circle" : "spark")}
+            <span>${
+              hasBest
+                ? `Лучший результат: <strong>${best} / ${TRIPLE_LENGTH}</strong>`
+                : "Первый заход — пока без рекорда"
+            }</span>
+          </div>
+          <div class="practice-actions">
+            <button type="button" class="btn btn-primary btn-large" data-action="triple-start">
+              Начать
+              ${icon("arrow-right")}
+            </button>
+            <span class="practice-note">${TRIPLE_LENGTH} вопросов · примерно 3 минуты</span>
+          </div>
+        </div>
+        <div class="practice-visual" data-kind="quiz" aria-hidden="true">
+          <div>
+            <span class="visual-kicker">Раунд</span>
+            <strong class="visual-number">3</strong>
+            <span class="visual-caption">формы<br>из шести вариантов</span>
+          </div>
+          <div class="visual-stack">
+            <span class="visual-option"><i>1</i> Infinitive</span>
+            <span class="visual-option"><i>2</i> Past Simple</span>
+            <span class="visual-option"><i>3</i> Participle II</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function triplesPlayingHTML() {
+    const triples = state.triples;
+    const question = currentTripleQuestion();
+    const verb = getVerb(question.verbNumber);
+    const total = triples.questions.length;
+    const number = triples.index + 1;
+    const checked = triples.checked;
+    const selected = triples.selected;
+    const nextLabel = number >= total ? "Показать результат" : "Следующий вопрос";
+    const progress = Math.round(((triples.index + (checked ? 1 : 0)) / total) * 100);
+
+    const optionsHTML = question.options
+      .map((option, index) => {
+        const isSelected = selected.includes(index);
+        const isCorrectOption = checked && option.isCorrect;
+        const isWrongSelected = checked && isSelected && !option.isCorrect;
+        const isMuted = checked && !option.isCorrect && !isSelected;
+        const locked = checked || (!isSelected && selected.length >= 3);
+        const classes = ["triple-option"];
+
+        if (isSelected) classes.push("is-selected");
+        if (isCorrectOption) classes.push("is-correct");
+        if (isWrongSelected) classes.push("is-wrong");
+        if (isMuted) classes.push("is-muted");
+
+        let marker = "";
+        if (checked) {
+          if (isCorrectOption) marker = `<span class="triple-mark">${icon("check")}</span>`;
+          else if (isWrongSelected) marker = `<span class="triple-mark">${icon("close")}</span>`;
+        } else if (isSelected) {
+          marker = `<span class="triple-mark">${icon("check")}</span>`;
+        }
+
+        return `
+          <button type="button" class="${classes.join(" ")}" data-action="triple-toggle" data-option="${index}" data-role-key="${option.roleKey}" aria-pressed="${isSelected}" ${
+          locked ? "disabled" : ""
+        }>
+            <span class="triple-role">${escapeHtml(option.roleLabel)}</span>
+            <span class="triple-form">${escapeHtml(option.text)}</span>
+            ${marker}
+          </button>
+        `;
+      })
+      .join("");
+
+    const feedback = checked
+      ? `
+        <div class="feedback ${triples.currentCorrect ? "is-correct" : "is-wrong"}" role="status">
+          <span class="feedback-icon">${icon(triples.currentCorrect ? "check" : "close")}</span>
+          <div>
+            <p class="feedback-title">${
+              triples.currentCorrect
+                ? "Верно! Все три формы выбраны правильно."
+                : "Не совсем."
+            }</p>
+            <p class="feedback-detail">${escapeHtml(
+              triples.currentCorrect
+                ? `${verb.inf} — ${verb.past} — ${verb.pp} · ${verb.translation}`
+                : `Правильные формы: ${verb.inf} — ${verb.past} — ${verb.pp}. ${verb.translation}`
+            )}</p>
+          </div>
+        </div>
+      `
+      : "";
+
+    const actions = checked
+      ? `
+        <div class="quiz-actions">
+          <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
+          <button type="button" class="btn btn-primary" data-action="triple-next">
+            ${nextLabel}
+            ${icon("arrow-right")}
+          </button>
+        </div>
+      `
+      : `
+        <div class="quiz-actions">
+          <p class="quiz-shortcut-note">Выберите ровно три варианта</p>
+          <button type="button" class="btn btn-primary" data-action="triple-check" ${
+            selected.length === 3 ? "" : "disabled"
+          }>
+            Проверить
+            ${icon("check")}
+          </button>
+        </div>
+      `;
+
+    return `
+      <div class="quiz-shell">
+        <div class="quiz-top">
+          <div>
+            <span class="quiz-kicker">3 формы · № ${verb.number}</span>
+            <h3>Выберите три правильные формы</h3>
+          </div>
+          <span class="quiz-counter">Вопрос ${number} из ${total}</span>
+        </div>
+        <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+        <div class="quiz-prompt triple-prompt">
+          <p class="triple-prompt-label">Русское слово</p>
+          <div class="triple-prompt-word">${escapeHtml(verb.translation)}</div>
+          <p class="triple-prompt-hint">Infinitive · Past Simple · Participle II</p>
+        </div>
+        <div class="triple-meta">
+          <p>${checked ? (triples.currentCorrect ? "Комплект собран верно." : "Посмотрите на правильные варианты.") : "Отметьте три карточки и проверьте себя."}</p>
+          <p class="triple-counter" aria-live="polite">Выбрано ${selected.length} из 3</p>
+        </div>
+        <div class="triple-options" role="group" aria-label="Варианты форм">${optionsHTML}</div>
+        ${feedback}
+        ${actions}
+      </div>
+    `;
+  }
+
+  function tripleResultCopy(score, total) {
+    const ratio = total ? score / total : 0;
+    if (score === total) {
+      return {
+        title: "Идеально. Три формы на месте.",
+        text: `Все ${total} вопросов собраны верно. Теперь попробуйте письмо: там формы нужно вписать самостоятельно.`,
+      };
+    }
+    if (ratio >= 0.8) {
+      return {
+        title: "Почти идеально.",
+        text: `Верно ${score} из ${total}. Осталось подтянуть пару форм — посмотрите разбор ниже.`,
+      };
+    }
+    if (ratio >= 0.6) {
+      return {
+        title: "Хорошая база.",
+        text: `Верно ${score} из ${total}. Загляните в разбор ошибок и повторите карточки.`,
+      };
+    }
+    return {
+      title: "Есть куда расти.",
+      text: `Верно ${score} из ${total}. Начните с разбора ошибок, затем вернитесь к карточкам.`,
+    };
+  }
+
+  function triplesResultHTML() {
+    const triples = state.triples;
+    const total = triples.questions.length;
+    const score = triples.correct;
+    const copy = tripleResultCopy(score, total);
+    const ratio = total ? score / total : 0;
+    const best = state.tripleBest[state.range];
+
+    return `
+      <section class="result-shell" aria-labelledby="triple-result-title">
+        ${ratio >= 0.8 ? confettiMarkup(24) : ""}
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${score}</strong>
+            <span>из ${total}</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Результат · 3 формы</p>
+            <h3 id="triple-result-title" tabindex="-1">${escapeHtml(copy.title)}</h3>
+            <p>${escapeHtml(copy.text)}</p>
+            <div class="result-best">
+              ${icon("check-circle")}
+              <span>Лучший результат: ${best} / ${total}</span>
+            </div>
+          </div>
+        </div>
+        <div class="result-wrong">
+          <h4>Разобрать ошибки</h4>
+          <p class="result-wrong-note">Эти глаголы стоит повторить в карточках.</p>
+          ${wrongListHTML(triples.wrong)}
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-large" data-action="triple-start">
+            Пройти ещё раз
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
+            К карточкам
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  // ---------------------------------------------------------------------------
   // Writing
   // ---------------------------------------------------------------------------
   function blankWritingDraft() {
@@ -1990,12 +2438,14 @@
   function resetProgress() {
     state.known.clear();
     state.quizBest = {};
+    state.tripleBest = {};
     state.writeBest = {};
     state.dictionary.query = "";
     state.dictionary.filter = "all";
 
     startStudy("learn");
     resetQuiz();
+    resetTriples();
     resetWriting();
     persistState();
     renderAll();
@@ -2056,6 +2506,26 @@
 
     if (action === "quiz-next") {
       nextQuiz();
+      return;
+    }
+
+    if (action === "triple-start") {
+      startTriplesRound();
+      return;
+    }
+
+    if (action === "triple-toggle") {
+      toggleTripleOption(Number(element.dataset.option));
+      return;
+    }
+
+    if (action === "triple-check") {
+      checkTriples();
+      return;
+    }
+
+    if (action === "triple-next") {
+      nextTriple();
       return;
     }
 
@@ -2267,7 +2737,7 @@
     document.addEventListener("submit", handleSubmit);
     document.addEventListener("keydown", handleKeydown);
 
-    const modeTabs = $(".mode-tabs");
+    const modeTabs = $("#trainer-irregular .mode-tabs");
     if (modeTabs) {
       modeTabs.addEventListener("keydown", (event) => {
         const tabs = $$(".mode-tab", modeTabs);
@@ -2312,6 +2782,7 @@
       const fresh = loadPersistedState();
       state.known = new Set(fresh.known);
       state.quizBest = fresh.quizBest;
+      state.tripleBest = fresh.tripleBest;
       state.writeBest = fresh.writeBest;
       syncFlashcardFlip();
       renderAll();
@@ -2321,6 +2792,7 @@
   function init() {
     renderTicker();
     resetQuiz();
+    resetTriples();
     resetWriting();
     startStudy("learn");
     bindEvents();

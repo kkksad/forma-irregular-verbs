@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe5">
-  <title>FORMA — неправильные глаголы: карточки, тест и письмо</title>
-  <meta name="description" content="Тренажёр неправильных английских глаголов № 1–40 и № 81–129: карточки, тест, письменная практика, транскрипция и перевод.">
+  <title>FORMA — тренажёры английского: Irregular verbs, Academic English, Past Tenses</title>
+  <meta name="description" content="Три тренажёра английского: неправильные глаголы (88 глаголов и выбор трёх форм), Academic English (Unit 1 + Unit 3) и Past Tenses для IELTS. Карточки, тест, письмо, шпаргалка и локальный прогресс.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://forma-irregular-verbs.vercel.app/">
   <meta property="og:locale" content="ru_RU">
-  <meta property="og:title" content="FORMA — неправильные глаголы без зубрёжки">
-  <meta property="og:description" content="88 глаголов. Три формы. Четыре способа запомнить: карточки, тест, письмо и словарь.">
+  <meta property="og:title" content="FORMA — три тренажёра английского">
+  <meta property="og:description" content="88 неправильных глаголов с режимом «3 формы», Academic English и Past Tenses. Карточки, тест, письмо и прогресс — в одном спокойном интерфейсе.">
   <meta property="og:image" content="https://forma-irregular-verbs.vercel.app/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -18,8 +18,8 @@
   <meta property="og:site_name" content="FORMA">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image:alt" content="Карточка FORMA с глаголом write — wrote — written">
-  <meta name="twitter:title" content="FORMA — неправильные глаголы без зубрёжки">
-  <meta name="twitter:description" content="88 глаголов. Три формы. Четыре способа запомнить: карточки, тест, письмо и словарь.">
+  <meta name="twitter:title" content="FORMA — три тренажёра английского">
+  <meta name="twitter:description" content="88 неправильных глаголов с режимом «3 формы», Academic English и Past Tenses. Карточки, тест, письмо и прогресс.">
   <meta name="twitter:image" content="https://forma-irregular-verbs.vercel.app/assets/og-image.png">
   <meta name="color-scheme" content="light">
   <link rel="canonical" href="https://forma-irregular-verbs.vercel.app/">
@@ -35,8 +35,12 @@
   <link rel="stylesheet" href="css/styles.css">
   <script src="js/verbs.js" defer></script>
   <script src="js/app.js" defer></script>
+  <script src="js/trainer-engine.js" defer></script>
+  <script src="js/trainer-academic.js" defer></script>
+  <script src="js/trainer-past.js" defer></script>
+  <script src="js/trainer-shell.js" defer></script>
 </head>
-<body>
+<body data-trainer="irregular">
   <a class="skip-link" href="#workspace">Перейти к тренировке</a>
 
   <svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -57,6 +61,7 @@
     <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></symbol>
     <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5l1.7 6.3 6.3 1.7-6.3 1.7L12 18.5l-1.7-6.3L4 10.5l6.3-1.7L12 2.5z"/></symbol>
     <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-triple" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="8.75" y="13.5" width="6.5" height="6.5" rx="1.6"/></symbol>
   </svg>
 
   <header class="site-header" id="top">
@@ -70,11 +75,10 @@
         <span class="brand-word">forma</span>
       </a>
 
-      <nav class="main-nav" aria-label="Основная навигация">
-        <button type="button" class="main-nav-link" data-mode="cards">Карточки</button>
-        <button type="button" class="main-nav-link" data-mode="quiz">Тест</button>
-        <button type="button" class="main-nav-link" data-mode="write">Письмо</button>
-        <button type="button" class="main-nav-link" data-mode="dictionary">Словарь</button>
+      <nav class="main-nav trainer-nav" aria-label="Тренажёры">
+        <button type="button" class="trainer-tab is-active" data-trainer="irregular" aria-current="page">Irregular verbs</button>
+        <button type="button" class="trainer-tab" data-trainer="academic">Academic English</button>
+        <button type="button" class="trainer-tab" data-trainer="past">Past Tenses</button>
       </nav>
 
       <div class="header-actions">
@@ -91,13 +95,14 @@
   </header>
 
   <main>
+    <div class="trainer-view" id="trainer-irregular" data-trainer-view="irregular">
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="container hero-grid">
         <div class="hero-copy">
           <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> English · Irregular verbs</p>
-          <h1 id="hero-title">Учите формы,<br><span class="hero-accent">а не списки.</span></h1>
-          <p class="hero-lead">88 неправильных глаголов из вашей таблицы — № 1–40 и № 81–129. Карточки, тест и письменная практика: три способа довести формы до автоматизма.</p>
+          <h1 id="hero-title" tabindex="-1">Учите формы,<br><span class="hero-accent">а не списки.</span></h1>
+          <p class="hero-lead">88 неправильных глаголов из вашей таблицы — № 1–40 и № 81–129. Карточки, тест, выбор трёх форм, письмо и словарь — чтобы формы остались в памяти.</p>
           <div class="hero-actions">
             <button type="button" class="btn btn-primary btn-large" data-hero-start>
               Начать учить
@@ -108,7 +113,7 @@
           <dl class="hero-stats">
             <div><dt>88</dt><dd>глаголов</dd></div>
             <div><dt>3</dt><dd>формы</dd></div>
-            <div><dt>4</dt><dd>режима</dd></div>
+            <div><dt>5</dt><dd>режимов</dd></div>
           </dl>
         </div>
 
@@ -224,6 +229,9 @@
             <button type="button" class="mode-tab" id="tab-quiz" role="tab" aria-selected="false" aria-controls="panel-quiz" data-mode="quiz" tabindex="-1">
               <svg class="icon" aria-hidden="true"><use href="#i-quiz"></use></svg> Тест
             </button>
+            <button type="button" class="mode-tab" id="tab-triples" role="tab" aria-selected="false" aria-controls="panel-triples" data-mode="triples" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-triple"></use></svg> 3 формы
+            </button>
             <button type="button" class="mode-tab" id="tab-write" role="tab" aria-selected="false" aria-controls="panel-write" data-mode="write" tabindex="-1">
               <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg> Письмо
             </button>
@@ -236,10 +244,224 @@
 
         <section class="panel" id="panel-cards" role="tabpanel" aria-labelledby="tab-cards" data-panel="cards" tabindex="0"></section>
         <section class="panel" id="panel-quiz" role="tabpanel" aria-labelledby="tab-quiz" data-panel="quiz" tabindex="0" hidden></section>
+        <section class="panel" id="panel-triples" role="tabpanel" aria-labelledby="tab-triples" data-panel="triples" tabindex="0" hidden></section>
         <section class="panel" id="panel-write" role="tabpanel" aria-labelledby="tab-write" data-panel="write" tabindex="0" hidden></section>
         <section class="panel" id="panel-dictionary" role="tabpanel" aria-labelledby="tab-dictionary" data-panel="dictionary" tabindex="0" hidden></section>
       </div>
     </section>
+    </div>
+
+    <div class="trainer-view" id="trainer-academic" data-trainer-view="academic" hidden>
+      <section class="hero trainer-hero academic-hero" aria-labelledby="academic-title">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Academic English · Unit 1 + Unit 3</p>
+            <h1 id="academic-title" tabindex="-1">Слова, которые<br><span class="hero-accent">звучат академично.</span></h1>
+            <p class="hero-lead">Тренажёр по лексике и ключевым глаголам академического английского. Слова с двойным значением, формальный стиль, словообразование и глаголы для письменных работ.</p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary btn-large" data-tt-hero-mode="cards">
+                Начать с карточек
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-large" data-tt-hero-mode="quiz">Проверить себя</button>
+            </div>
+            <dl class="hero-stats">
+              <div><dt data-tt-stat="cards">39</dt><dd>карточек</dd></div>
+              <div><dt data-tt-stat="quiz">24</dt><dd>вопроса</dd></div>
+              <div><dt data-tt-stat="units">2</dt><dd>блока</dd></div>
+            </dl>
+          </div>
+
+          <div class="hero-stage academic-stage">
+            <div class="stage-shape stage-shape-lime" aria-hidden="true">
+              <span class="stage-shape-number">01</span>
+              <span class="stage-shape-caption">Unit 1<br>words &amp; style</span>
+            </div>
+            <div class="stage-shape stage-shape-orange" aria-hidden="true">
+              <span class="stage-shape-number">03</span>
+              <span class="stage-shape-caption">Unit 3<br>key verbs</span>
+            </div>
+            <div class="stage-orbit" aria-hidden="true"></div>
+
+            <article class="hero-card academic-hero-card">
+              <div class="hero-card-top">
+                <span class="card-number">UNIT 1</span>
+                <span class="card-kicker">Neutral → formal</span>
+              </div>
+              <div class="ac-hero-old">try</div>
+              <span class="ac-hero-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"></use></svg></span>
+              <div class="ac-hero-new">attempt</div>
+              <p class="ac-hero-example">“The study <mark>attempted</mark> to explain the pattern.”</p>
+              <div class="hero-card-bottom">
+                <span class="translation-pill">B2–C1 · academic</span>
+                <span class="hero-card-note">слово + пример<br>в каждой карточке</span>
+              </div>
+            </article>
+
+            <svg class="stage-spark stage-spark-one" aria-hidden="true"><use href="#i-spark"></use></svg>
+            <svg class="stage-spark stage-spark-two" aria-hidden="true"><use href="#i-spark"></use></svg>
+          </div>
+        </div>
+      </section>
+
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <div class="ticker-group">
+            <span class="ticker-item">try <i>→</i> attempt</span>
+            <span class="ticker-item">in short <i>→</i> to sum up</span>
+            <span class="ticker-item">conduct <i>·</i> a survey</span>
+            <span class="ticker-item">provide <i>·</i> an explanation</span>
+            <span class="ticker-item">in terms of</span>
+            <span class="ticker-item">account <i>·</i> for</span>
+          </div>
+          <div class="ticker-group">
+            <span class="ticker-item">try <i>→</i> attempt</span>
+            <span class="ticker-item">in short <i>→</i> to sum up</span>
+            <span class="ticker-item">conduct <i>·</i> a survey</span>
+            <span class="ticker-item">provide <i>·</i> an explanation</span>
+            <span class="ticker-item">in terms of</span>
+            <span class="ticker-item">account <i>·</i> for</span>
+          </div>
+        </div>
+      </div>
+
+      <section class="workspace" id="academic-workspace" aria-labelledby="academic-workspace-title">
+        <div class="container">
+          <div class="workspace-head">
+            <div class="workspace-heading">
+              <p class="eyebrow">Тренировка</p>
+              <h2 id="academic-workspace-title">Лексика и глаголы —<br><span class="title-italic">в рабочем контексте.</span></h2>
+              <p class="workspace-lead">Формальный стиль, слова с двойным значением и глаголы для академических работ. Выберите блок и формат — прогресс сохранится в браузере.</p>
+            </div>
+            <div class="overall-progress" data-tt-overall role="img" aria-label="Прогресс: изучено 0 из 39">
+              <div class="progress-ring" data-tt-ring aria-hidden="true"><span data-tt-percent>0%</span></div>
+              <div class="overall-progress-copy" aria-hidden="true">
+                <span class="overall-label">Карточки</span>
+                <strong><span data-tt-known>0</span> <span>из <span data-tt-total>39</span></span></strong>
+              </div>
+            </div>
+          </div>
+
+          <div data-tt-units></div>
+          <p class="source-note">Темы: Unit 1 «What is special about academic English?» и Unit 3 «Key verbs» из Academic Vocabulary in Use. Примеры и упражнения составлены заново.</p>
+
+          <div class="mode-bar">
+            <div class="mode-tabs" role="tablist" aria-label="Режим тренировки Academic English" data-tt-modes></div>
+            <p class="mode-hint" data-tt-mode-hint></p>
+          </div>
+
+          <div data-tt-panels></div>
+        </div>
+      </section>
+    </div>
+
+
+    <div class="trainer-view" id="trainer-past" data-trainer-view="past" hidden>
+      <section class="hero trainer-hero past-hero" aria-labelledby="past-title">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> IELTS · Grammar</p>
+            <h1 id="past-title" tabindex="-1">Времена Past —<br><span class="hero-accent">без путаницы.</span></h1>
+            <p class="hero-lead">Past Simple, Past Continuous, Past Perfect и Past Perfect Continuous — плюс used to / would. Короткие правила, тест и письменная практика для IELTS.</p>
+            <div class="hero-actions">
+              <button type="button" class="btn btn-primary btn-large" data-tt-hero-mode="cards">
+                Повторить правила
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              </button>
+              <button type="button" class="btn btn-secondary btn-large" data-tt-hero-mode="quiz">Пройти тест</button>
+            </div>
+            <dl class="hero-stats">
+              <div><dt data-tt-stat="cards">5</dt><dd>правил</dd></div>
+              <div><dt data-tt-stat="quiz">12</dt><dd>вопросов</dd></div>
+              <div><dt data-tt-stat="write">11</dt><dd>пропусков</dd></div>
+            </dl>
+          </div>
+
+          <div class="hero-stage past-stage">
+            <div class="stage-shape stage-shape-lime" aria-hidden="true">
+              <span class="stage-shape-number stage-shape-number--text">V2</span>
+              <span class="stage-shape-caption">Past Simple<br>finished action</span>
+            </div>
+            <div class="stage-shape stage-shape-orange" aria-hidden="true">
+              <span class="stage-shape-number stage-shape-number--text">had V3</span>
+              <span class="stage-shape-caption">Past Perfect<br>earlier past</span>
+            </div>
+            <div class="stage-orbit" aria-hidden="true"></div>
+
+            <article class="hero-card past-hero-card">
+              <div class="hero-card-top">
+                <span class="card-number">PAST PERFECT</span>
+                <span class="card-kicker">earlier past</span>
+              </div>
+              <div class="past-hero-formula">had <span>+</span> V3</div>
+              <p class="past-hero-example">“When we arrived, the train <mark>had left</mark>.”</p>
+              <div class="past-hero-steps">
+                <span class="past-hero-step"><i>1</i> had left <em>раньше</em></span>
+                <span class="past-hero-step-arrow" aria-hidden="true">→</span>
+                <span class="past-hero-step"><i>2</i> arrived <em>позже</em></span>
+              </div>
+              <div class="hero-card-bottom">
+                <span class="translation-pill">раньше другого прошлого</span>
+                <span class="hero-card-note">5 правил<br>12 вопросов</span>
+              </div>
+            </article>
+
+            <svg class="stage-spark stage-spark-one" aria-hidden="true"><use href="#i-spark"></use></svg>
+            <svg class="stage-spark stage-spark-two" aria-hidden="true"><use href="#i-spark"></use></svg>
+          </div>
+        </div>
+      </section>
+
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <div class="ticker-group">
+            <span class="ticker-item">Past Simple <i>·</i> V2</span>
+            <span class="ticker-item">Past Continuous <i>·</i> was / were + V-ing</span>
+            <span class="ticker-item">Past Perfect <i>·</i> had + V3</span>
+            <span class="ticker-item">Past Perfect Continuous <i>·</i> had been + V-ing</span>
+            <span class="ticker-item">used to <i>·</i> would</span>
+          </div>
+          <div class="ticker-group">
+            <span class="ticker-item">Past Simple <i>·</i> V2</span>
+            <span class="ticker-item">Past Continuous <i>·</i> was / were + V-ing</span>
+            <span class="ticker-item">Past Perfect <i>·</i> had + V3</span>
+            <span class="ticker-item">Past Perfect Continuous <i>·</i> had been + V-ing</span>
+            <span class="ticker-item">used to <i>·</i> would</span>
+          </div>
+        </div>
+      </div>
+
+      <section class="workspace" id="past-workspace" aria-labelledby="past-workspace-title">
+        <div class="container">
+          <div class="workspace-head">
+            <div class="workspace-heading">
+              <p class="eyebrow">Тренировка · IELTS</p>
+              <h2 id="past-workspace-title">Времена Past —<br><span class="title-italic">в связной истории.</span></h2>
+              <p class="workspace-lead">Сначала — короткие правила, затем выбор формы в контексте и письменная практика. Ориентировано на уровень B2–C1 и задания IELTS.</p>
+            </div>
+            <div class="overall-progress" data-tt-overall role="img" aria-label="Прогресс по правилам: изучено 0 из 5">
+              <div class="progress-ring" data-tt-ring aria-hidden="true"><span data-tt-percent>0%</span></div>
+              <div class="overall-progress-copy" aria-hidden="true">
+                <span class="overall-label">Правила</span>
+                <strong><span data-tt-known>0</span> <span>из <span data-tt-total>5</span></span></strong>
+              </div>
+            </div>
+          </div>
+
+          <p class="source-note">Формат тренировки ориентирован на IELTS (B2–C1). Вопросы и примеры составлены заново.</p>
+
+          <div class="mode-bar">
+            <div class="mode-tabs" role="tablist" aria-label="Режим тренировки Past Tenses" data-tt-modes></div>
+            <p class="mode-hint" data-tt-mode-hint></p>
+          </div>
+
+          <div data-tt-panels></div>
+        </div>
+      </section>
+    </div>
+
   </main>
 
   <footer class="site-footer">
@@ -253,10 +475,10 @@
           </svg>
           <span class="brand-word">forma</span>
         </a>
-        <p>Неправильные глаголы — без зубрёжки, регистрации и лишнего шума.</p>
+        <p>Три тренажёра — один спокойный способ учиться. Без регистрации и лишнего шума.</p>
       </div>
       <div class="footer-meta">
-        <p>Составлено по вашему документу · 88 глаголов</p>
+        <p>Irregular verbs · Academic English · Past Tenses</p>
         <p>Прогресс хранится локально, в вашем браузере.</p>
         <a class="footer-source" href="https://github.com/kkksad/forma-irregular-verbs" target="_blank" rel="noopener noreferrer">Исходный код на GitHub ↗</a>
       </div>
@@ -290,7 +512,7 @@
         <article class="info-item">
           <span class="info-number">04</span>
           <h3>Только ваш браузер</h3>
-          <p>Отметки «Знаю» и лучшие результаты теста хранятся в localStorage. Ничего не отправляется на сервер.</p>
+          <p>Отметки «Знаю» и лучшие результаты тренажёров хранятся в localStorage. Ничего не отправляется на сервер.</p>
         </article>
       </div>
       <div class="info-actions">
