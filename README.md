@@ -5,7 +5,7 @@
 - **Демо:** [forma-irregular-verbs.vercel.app](https://forma-irregular-verbs.vercel.app/)
 - **Исходный код:** [github.com/kkksad/forma-irregular-verbs](https://github.com/kkksad/forma-irregular-verbs)
 
-![Превью FORMA](assets/og-image.png)
+![Главная страница FORMA](docs/preview.png)
 
 ## Что умеет
 
@@ -82,6 +82,8 @@ npx vercel --prod
 │   ├── fonts/              # Manrope и Prata
 │   ├── icons/              # favicon и apple-touch-icon
 │   └── og-image.png        # превью для соцсетей
+├── docs/
+│   └── preview.png         # скриншот главной страницы
 ├── tests/
 │   └── app.spec.js         # Playwright-тесты
 ├── scripts/
