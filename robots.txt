@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://forma-irregular-verbs.vercel.app/sitemap.xml

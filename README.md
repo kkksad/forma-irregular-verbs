@@ -2,6 +2,9 @@
 
 Учебный сайт-тренажёр для неправильных английских глаголов. Внутри — **88 глаголов** из исходной таблицы: № 1–40 и № 81–129. Карточки, тест, письменная практика и словарь с транскрипцией и переводом.
 
+- **Демо:** [forma-irregular-verbs.vercel.app](https://forma-irregular-verbs.vercel.app/)
+- **Исходный код:** [github.com/kkksad/forma-irregular-verbs](https://github.com/kkksad/forma-irregular-verbs)
+
 ![Превью FORMA](assets/og-image.png)
 
 ## Что умеет
@@ -59,7 +62,7 @@ npm test
 
 ## Деплой
 
-Сайт статический. `vercel.json` отключает сборку и отдаёт корень проекта; на Vercel добавлены security-заголовки.
+Сайт статический. `vercel.json` отключает сборку и отдаёт корень проекта; на Vercel добавлены security-заголовки. Проект подключён к GitHub-репозиторию, поэтому pushes в `main` запускают новый production-деплой.
 
 ```bash
 npx vercel --prod
@@ -84,5 +87,7 @@ npx vercel --prod
 ├── scripts/
 │   └── og.html             # исходник для генерации og-image
 ├── site.webmanifest
+├── robots.txt
+├── sitemap.xml
 └── vercel.json
 ```
