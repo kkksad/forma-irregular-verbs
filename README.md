@@ -34,7 +34,7 @@
 ## Стек
 
 - Чистые HTML, CSS и JavaScript — без сборки и фреймворков.
-- Локальные шрифты Manrope и Prata (WOFF2, кириллица + латиница).
+- Локальные шрифты Manrope и Prata (WOFF2, кириллица + латиница) под SIL Open Font License; тексты лицензий лежат в `assets/fonts/OFL-*.txt`.
 - Web Speech API для озвучки.
 - `localStorage` для прогресса и лучших результатов.
 - Playwright + axe-core для end-to-end и accessibility-проверок.
