@@ -1,0 +1,297 @@
+const { test, expect } = require("@playwright/test");
+const { AxeBuilder } = require("@axe-core/playwright");
+
+const STORAGE_KEY = "forma-irregular-verbs-v1";
+
+function collectErrors(page) {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console: ${message.text()}`);
+  });
+  return errors;
+}
+
+async function seedStorage(page, overrides) {
+  const seed = {
+    range: "part1",
+    mode: "cards",
+    known: [],
+    quizBest: {},
+    writeBest: {},
+    ...overrides,
+  };
+  await page.evaluate(
+    ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+    { key: STORAGE_KEY, value: seed }
+  );
+  await page.reload({ waitUntil: "domcontentloaded" });
+}
+
+async function verbFromPrompt(page) {
+  const inf = (await page.locator(".writing-prompt-main").innerText()).trim();
+  return page.evaluate((needle) => {
+    const verb = window.FORMA_VERBS.find((item) => item.inf === needle);
+    const first = (value) => value.split("/")[0].split(",")[0].trim();
+    return { inf: verb.inf, past: first(verb.past), pp: first(verb.pp) };
+  }, inf);
+}
+
+test("loads the complete 88-verb dataset and core UI", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+
+  await expect(page).toHaveTitle(/FORMA/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Учите формы");
+  await expect(page.locator(".range-card")).toHaveCount(3);
+  await expect(page.locator(".study-count strong")).toContainText("01");
+  await expect(page.locator(".study-count strong")).toContainText("40");
+
+  const data = await page.evaluate(() => window.FORMA_VERBS);
+  expect(data).toHaveLength(88);
+  expect(data.filter((verb) => verb.part === "part1")).toHaveLength(40);
+  expect(data.filter((verb) => verb.part === "part2")).toHaveLength(48);
+  expect(data.some((verb) => verb.number === 90)).toBe(false);
+  expect(data.find((verb) => verb.number === 18)).toMatchObject({
+    inf: "browbeat",
+    past: "browbeat",
+    pp: "browbeaten",
+  });
+  expect(data.find((verb) => verb.number === 82)).toMatchObject({
+    infTr: "[rʌn]",
+    pastTr: "[ræn]",
+    ppTr: "[rʌn]",
+  });
+  expect(data.find((verb) => verb.number === 114).pastTr).toBe("[swæm]");
+
+  expect(errors).toEqual([]);
+});
+
+test("switches range, explains the missing #90, and survives a reload", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+
+  await page.locator('[data-range="part2"]').click();
+  await expect(page.locator("#missingNote")).toBeVisible();
+  await expect(page.locator("#missingNote")).toContainText("№ 90");
+  await expect(page.locator('[data-range="part2"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#missingNote")).toContainText("48 глаголов");
+
+  await page.locator('#panel-cards [data-action="study-flip"]').click();
+  await page.locator('#panel-cards [data-action="study-know"]').click();
+  await expect(page.locator(".header-progress-text strong")).toHaveText("1");
+
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.locator(".header-progress-text strong")).toHaveText("1");
+  await expect(page.locator('[data-range="part2"]')).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
+test("flips cards by clicking the surface, supports keyboard shortcuts and persists knowledge", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+
+  // Space from the page background should not hijack normal page scrolling.
+  await page.keyboard.press("Space");
+  await expect(page.locator("#panel-cards .flashcard")).not.toHaveClass(/is-flipped/);
+
+  const front = page.locator("#panel-cards .flashcard-front");
+  await front.click({ position: { x: 24, y: 24 } });
+  await expect(page.locator("#panel-cards .flashcard")).toHaveClass(/is-flipped/);
+  await expect(front).toHaveAttribute("aria-hidden", "true");
+
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".header-progress-text strong")).toHaveText("1");
+  await expect(page.locator("#panel-cards .study-count strong")).toContainText("02");
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  expect(stored.known).toHaveLength(1);
+
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.locator(".header-progress-text strong")).toHaveText("1");
+  expect(errors).toEqual([]);
+});
+
+test("completes the flashcard round and shows the final state", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+
+  const allNumbers = await page.evaluate(() => window.FORMA_VERBS.map((verb) => verb.number));
+  const onlyMissing = allNumbers.filter((number) => number !== 129);
+  await seedStorage(page, { range: "all", mode: "cards", known: onlyMissing });
+
+  await page.locator('#panel-cards [data-action="study-flip"]').click();
+  await page.locator('#panel-cards [data-action="study-know"]').click();
+
+  await expect(page.locator(".completion-card h3")).toHaveText("Весь список пройден.");
+  await expect(page.locator(".header-progress-text strong")).toHaveText("88");
+  await expect(page.locator(".completion-actions")).toContainText("Пройти тест");
+  expect(errors).toEqual([]);
+});
+
+test("answers a full quiz round and stores the best score", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await page.locator("#tab-quiz").click();
+  await page.locator('[data-action="quiz-start"]').click();
+
+  for (let index = 0; index < 10; index += 1) {
+    await page.locator(".quiz-option").first().click();
+    await expect(page.locator(".feedback")).toBeVisible();
+    await page.locator('[data-action="quiz-next"]').click();
+  }
+
+  await expect(page.locator("#quiz-result-title")).toBeVisible();
+  const resultHeading = await page.locator("#quiz-result-title").innerText();
+  expect(resultHeading.length).toBeGreaterThan(3);
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  const score = Number(await page.locator(".result-score strong").innerText());
+  expect(stored.quizBest.part1).toBe(score);
+
+  await page.locator('[data-mode="cards"][data-scroll="true"]').click();
+  await expect(page.locator("#panel-cards")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("checks a full writing round and stores the best score", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await page.locator("#tab-write").click();
+  await page.locator('[data-action="write-start"]').click();
+
+  for (let index = 0; index < 10; index += 1) {
+    const verb = await verbFromPrompt(page);
+    await page.locator("#write-past").fill(verb.past);
+    await page.locator("#write-pp").fill(verb.pp);
+    await page.locator("#write-check").click();
+    await expect(page.locator(".writing-feedback")).toContainText("Обе формы верны");
+    await page.locator('[data-action="write-next"]').click();
+  }
+
+  await expect(page.locator("#writing-result-title")).toHaveText("Идеально. Формы на месте.");
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  expect(stored.writeBest.part1).toBe(10);
+  expect(errors).toEqual([]);
+});
+
+test("writing validation, answer normalization and reveal", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await page.locator("#tab-write").click();
+  await page.locator('[data-action="write-start"]').click();
+
+  await page.locator("#write-past").press("Enter");
+  await expect(page.locator("#toast")).toContainText("Впишите обе формы");
+
+  const verb = await verbFromPrompt(page);
+  await page.locator("#write-past").fill(`  ${verb.past.toUpperCase()}  `);
+  await page.locator("#write-pp").fill(verb.pp.toUpperCase());
+  await page.locator("#write-check").click();
+  await expect(page.locator(".writing-feedback")).toContainText("Обе формы верны");
+  await page.locator('[data-action="write-next"]').click();
+
+  await page.locator('[data-action="write-reveal"]').click();
+  await expect(page.locator(".writing-feedback")).toContainText("Правильный ответ");
+  expect(errors).toEqual([]);
+});
+
+test("dictionary search, reset and range scope", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await page.locator('[data-range="all"]').click();
+  await page.locator("#tab-dictionary").click();
+
+  await page.locator("#dict-search").fill("write");
+  await expect(page.locator(".verb-row")).toHaveCount(1);
+  await expect(page.locator(".verb-row")).toContainText("129");
+  await expect(page.locator(".verb-row")).toContainText("Писать");
+
+  await page.locator("#dict-search").fill("писать");
+  await expect(page.locator(".verb-row")).toHaveCount(1);
+
+  await page.locator("#dict-search").fill("zzz");
+  await expect(page.locator(".dictionary-empty")).toBeVisible();
+  await page.locator('[data-action="dict-reset"]').click();
+  await expect(page.locator(".verb-row")).toHaveCount(88);
+
+  await page.locator("#dict-search").fill("90");
+  await expect(page.locator(".verb-row")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("info dialog is centered and reset progress clears all local state", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/");
+  await seedStorage(page, {
+    known: [1, 2, 3],
+    quizBest: { part1: 8 },
+    writeBest: { part1: 9 },
+  });
+
+  await page.locator("#headerProgress").scrollIntoViewIfNeeded();
+  await page.locator("[data-open-info]").click();
+  const dialog = page.locator("#info-dialog");
+  await expect(dialog).toBeVisible();
+
+  const box = await dialog.boundingBox();
+  const viewport = page.viewportSize();
+  expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
+
+  await page.locator('[data-action="reset-progress-request"]').click();
+  await expect(page.locator("#resetConfirm")).toBeVisible();
+  await page.locator('[data-action="reset-progress-confirm"]').click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator(".header-progress-text strong")).toHaveText("0");
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  expect(stored.known).toEqual([]);
+  expect(stored.quizBest).toEqual({});
+  expect(stored.writeBest).toEqual({});
+  expect(errors).toEqual([]);
+});
+
+test.describe("mobile", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("fits the viewport and keeps the info button labelled", async ({ page }) => {
+    const errors = collectErrors(page);
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+    await expect(page.getByRole("button", { name: "О списке" })).toBeVisible();
+    await expect(page.locator(".main-nav")).toBeHidden();
+
+    await page.locator("[data-open-info]").click();
+    await expect(page.locator("#info-dialog")).toBeVisible();
+    const box = await page.locator("#info-dialog").boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(errors).toEqual([]);
+  });
+});
+
+test("main views pass an axe accessibility check, including color contrast", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+
+  const audit = async () => {
+    const results = await new AxeBuilder({ page }).analyze();
+    const details = results.violations.map((violation) => ({
+      id: violation.id,
+      nodes: violation.nodes.map((node) => node.target.join(" ")),
+    }));
+    expect(details).toEqual([]);
+  };
+
+  await audit();
+  await page.locator('#panel-cards [data-action="study-flip"]').click();
+  await audit();
+  await page.locator("#tab-dictionary").click();
+  await audit();
+  expect(errors).toEqual([]);
+});

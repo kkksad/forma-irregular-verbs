@@ -1,0 +1,12 @@
+node_modules
+.npm-cache
+.vercel-data
+.vercel-cache
+.vercel-config
+screenshots
+tests
+test-results
+playwright-report
+playwright.config.js
+scripts
+README.md

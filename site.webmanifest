@@ -1,0 +1,16 @@
+{
+  "name": "FORMA — неправильные глаголы",
+  "short_name": "FORMA",
+  "description": "Карточки, тест, письмо и словарь для 88 неправильных английских глаголов.",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3efe5",
+  "theme_color": "#f3efe5",
+  "icons": [
+    { "src": "assets/icons/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "assets/icons/favicon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "assets/icons/favicon-64.png", "sizes": "64x64", "type": "image/png" },
+    { "src": "assets/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

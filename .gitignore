@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+.vercel/
+playwright-report/
+test-results/
+screenshots/
+*.log
+.npm-cache/
+.vercel-data/
+.vercel-cache/
+.vercel-config/

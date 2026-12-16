@@ -1,0 +1,15 @@
+{
+  "name": "forma-irregular-verbs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FORMA — тренажёр неправильных английских глаголов: карточки, тест, письмо и словарь.",
+  "scripts": {
+    "dev": "python3 -m http.server 4173",
+    "start": "python3 -m http.server 4173",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.58.0"
+  }
+}

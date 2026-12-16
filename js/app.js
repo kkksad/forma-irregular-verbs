@@ -1,0 +1,2343 @@
+/* ==========================================================================
+   FORMA — irregular verbs trainer
+   Vanilla JS, no build step. Progress is kept in localStorage.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const VERBS = Array.isArray(window.FORMA_VERBS)
+    ? [...window.FORMA_VERBS].sort((a, b) => a.number - b.number)
+    : [];
+
+  if (!VERBS.length) {
+    document.addEventListener("DOMContentLoaded", () => {
+      const panel = document.getElementById("panel-cards");
+      if (panel) {
+        panel.innerHTML =
+          '<div class="dictionary-empty"><strong>Не удалось загрузить список глаголов.</strong><p>Обновите страницу.</p></div>';
+      }
+    });
+    return;
+  }
+
+  const STORAGE_KEY = "forma-irregular-verbs-v1";
+  const RANGE_KEYS = ["part1", "part2", "all"];
+  const MODE_KEYS = ["cards", "quiz", "write", "dictionary"];
+  const QUIZ_LENGTH = 10;
+  const WRITE_LENGTH = 10;
+  const QUIZ_TYPES = ["meaning", "forms", "infinitive"];
+  const ALL_FORM_NUMBERS = VERBS.map((verb) => verb.number);
+  const VERB_BY_NUMBER = new Map(VERBS.map((verb) => [verb.number, verb]));
+
+  const RANGE_META = {
+    part1: {
+      title: "Часть 1",
+      label: "1–40",
+      count: 40,
+      ariaLabel: "Часть 1, глаголы с 1 по 40",
+    },
+    part2: {
+      title: "Часть 2",
+      label: "81–129",
+      count: 48,
+      ariaLabel: "Часть 2, глаголы с 81 по 129",
+    },
+    all: {
+      title: "Весь список",
+      label: "88 глаголов",
+      count: 88,
+      ariaLabel: "Весь список, 88 глаголов",
+    },
+  };
+
+  const MODE_META = {
+    cards: {
+      label: "Карточки",
+      hint: "Переворачивайте карточки и отмечайте то, что уже помните.",
+    },
+    quiz: {
+      label: "Тест",
+      hint: "10 смешанных вопросов по выбранному диапазону.",
+    },
+    write: {
+      label: "Письмо",
+      hint: "Впишите две формы по инфинитиву и переводу.",
+    },
+    dictionary: {
+      label: "Словарь",
+      hint: "Весь выбранный список с транскрипцией и переводом.",
+    },
+  };
+
+  const CONFETTI_COLORS = ["#171b14", "#ff6a3d", "#dff266", "#fffdf8", "#4d5dff"];
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+  const reducerMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  // ---------------------------------------------------------------------------
+  // Storage
+  // ---------------------------------------------------------------------------
+  function sanitizeBests(value) {
+    if (!value || typeof value !== "object") return {};
+    const result = {};
+    for (const key of RANGE_KEYS) {
+      const score = value[key];
+      if (typeof score === "number" && Number.isFinite(score)) {
+        result[key] = Math.max(0, Math.min(10, Math.round(score)));
+      }
+    }
+    return result;
+  }
+
+  function loadPersistedState() {
+    const fallback = {
+      range: "part1",
+      mode: "cards",
+      known: [],
+      quizBest: {},
+      writeBest: {},
+    };
+
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return fallback;
+
+      const parsed = JSON.parse(raw);
+      const known = Array.isArray(parsed.known)
+        ? parsed.known.filter((number) => VERB_BY_NUMBER.has(number))
+        : [];
+
+      return {
+        range: RANGE_KEYS.includes(parsed.range) ? parsed.range : fallback.range,
+        mode: MODE_KEYS.includes(parsed.mode) ? parsed.mode : fallback.mode,
+        known,
+        quizBest: sanitizeBests(parsed.quizBest),
+        writeBest: sanitizeBests(parsed.writeBest),
+      };
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  const persisted = loadPersistedState();
+
+  const state = {
+    range: persisted.range,
+    mode: persisted.mode,
+    known: new Set(persisted.known),
+    quizBest: persisted.quizBest,
+    writeBest: persisted.writeBest,
+    study: null,
+    quiz: null,
+    writing: null,
+    dictionary: {
+      query: "",
+      filter: "all",
+    },
+  };
+
+  function persistState() {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          range: state.range,
+          mode: state.mode,
+          known: [...state.known].sort((a, b) => a - b),
+          quizBest: state.quizBest,
+          writeBest: state.writeBest,
+        })
+      );
+    } catch (error) {
+      // The app stays fully usable without localStorage.
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Small helpers
+  // ---------------------------------------------------------------------------
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (character) => {
+      const map = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      };
+      return map[character];
+    });
+  }
+
+  function shuffle(items) {
+    const result = [...items];
+    for (let index = result.length - 1; index > 0; index -= 1) {
+      const randomIndex = Math.floor(Math.random() * (index + 1));
+      [result[index], result[randomIndex]] = [result[randomIndex], result[index]];
+    }
+    return result;
+  }
+
+  function sample(items, length) {
+    return shuffle(items).slice(0, Math.min(length, items.length));
+  }
+
+  function getRangeVerbs(rangeKey) {
+    if (rangeKey === "all") return VERBS;
+    return VERBS.filter((verb) => verb.part === rangeKey);
+  }
+
+  function getRangeNumbers(rangeKey) {
+    return getRangeVerbs(rangeKey).map((verb) => verb.number);
+  }
+
+  function getVerb(number) {
+    return VERB_BY_NUMBER.get(number);
+  }
+
+  function pluralizeVerbs(count) {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${count} глагол`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} глагола`;
+    return `${count} глаголов`;
+  }
+
+  function divideIntoParts(value) {
+    return String(value)
+      .split(/\s*\/\s*|\s*,\s*/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
+
+  function normalizeAnswer(value) {
+    return String(value)
+      .toLowerCase()
+      .replace(/[,;/]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function isFormCorrect(input, displayValue) {
+    const normalizedInput = normalizeAnswer(input);
+    if (!normalizedInput) return false;
+
+    const parts = divideIntoParts(displayValue);
+    if (!parts.length) return false;
+
+    if (parts.some((part) => normalizeAnswer(part) === normalizedInput)) {
+      return true;
+    }
+
+    if (parts.length > 1) {
+      const inputTokens = normalizedInput.split(" ").sort().join(" ");
+      const displayTokens = parts.map(normalizeAnswer).sort().join(" ");
+      return inputTokens === displayTokens;
+    }
+
+    return false;
+  }
+
+  function cleanSpeechText(value) {
+    return String(value)
+      .replace(/\[[^\]]*\]/g, " ")
+      .replace(/[\/,]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function allFormsSpeech(verb) {
+    return [verb.inf, divideIntoParts(verb.past).join(", "), divideIntoParts(verb.pp).join(", ")]
+      .filter(Boolean)
+      .join(", ");
+  }
+
+  function wordSizeClass(value) {
+    const length = String(value).length;
+    if (length >= 10) return "is-xlong";
+    if (length >= 8) return "is-long";
+    return "";
+  }
+
+  function formsSizeClass(...values) {
+    const length = Math.max(...values.map((value) => String(value).length));
+    if (length >= 10) return "is-xlong";
+    if (length >= 8) return "is-long";
+    return "";
+  }
+
+  function icon(name, className = "icon") {
+    return `<svg class="${className}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  }
+
+  function audioButton(speakValue, label, extraClass = "") {
+    return `<button type="button" class="audio-button ${extraClass}" data-action="speak" data-speak="${escapeHtml(
+      speakValue
+    )}" aria-label="${escapeHtml(label)}">${icon("audio")}</button>`;
+  }
+
+  function verbLine(verb, withTranslation = true) {
+    const line = `${verb.inf} — ${verb.past} — ${verb.pp}`;
+    return withTranslation ? `${line} · ${verb.translation}` : line;
+  }
+
+  function confettiMarkup(count = 28) {
+    const pieces = Array.from({ length: count }, (_, index) => {
+      const x = 4 + Math.round(Math.random() * 92);
+      const delay = (Math.random() * 0.5).toFixed(2);
+      const duration = (2.7 + Math.random() * 1.9).toFixed(2);
+      const rotate = Math.round(Math.random() * 300 - 150);
+      const drift = Math.round(Math.random() * 160 - 80);
+      const color = CONFETTI_COLORS[index % CONFETTI_COLORS.length];
+      return `<i style="--x:${x}%;--c:${color};--d:${duration}s;--delay:${delay}s;--r:${rotate}deg;--drift:${drift}px"></i>`;
+    }).join("");
+    return `<div class="confetti" aria-hidden="true">${pieces}</div>`;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Toast and screen-reader announcements
+  // ---------------------------------------------------------------------------
+  let toastTimer = null;
+  let srTimer = null;
+
+  function showToast(message) {
+    const toast = $("#toast");
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add("is-visible");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 2400);
+  }
+
+  function ensureStatusNode() {
+    let node = $("#srStatus");
+    if (!node) {
+      node = document.createElement("div");
+      node.id = "srStatus";
+      node.className = "visually-hidden";
+      node.setAttribute("role", "status");
+      node.setAttribute("aria-live", "polite");
+      node.setAttribute("aria-atomic", "true");
+      document.body.appendChild(node);
+    }
+    return node;
+  }
+
+  function announce(message) {
+    const node = ensureStatusNode();
+    window.clearTimeout(srTimer);
+    node.textContent = "";
+    srTimer = window.setTimeout(() => {
+      node.textContent = message;
+    }, 35);
+  }
+
+  function focusAfterRender(selector) {
+    window.requestAnimationFrame(() => {
+      const element = typeof selector === "string" ? $(selector) : selector;
+      if (element && typeof element.focus === "function") {
+        element.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function scrollToWorkspace() {
+    const workspace = $("#workspace");
+    if (!workspace) return;
+    workspace.scrollIntoView({
+      behavior: reducerMotion.matches ? "auto" : "smooth",
+      block: "start",
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Speech synthesis
+  // ---------------------------------------------------------------------------
+  const speechSupported =
+    "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined";
+
+  function speak(value) {
+    if (!speechSupported) {
+      showToast("Похоже, браузер не умеет озвучивать текст");
+      return;
+    }
+
+    const text = cleanSpeechText(value);
+    if (!text) return;
+
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utterance = new window.SpeechSynthesisUtterance(text);
+      utterance.lang = "en-GB";
+      utterance.rate = 0.82;
+      utterance.pitch = 1;
+
+      const voices = synth.getVoices();
+      const voice =
+        voices.find((candidate) => /^en[-_]GB/i.test(candidate.lang)) ||
+        voices.find((candidate) => /^en/i.test(candidate.lang));
+      if (voice) utterance.voice = voice;
+
+      synth.speak(utterance);
+    } catch (error) {
+      showToast("Не получилось включить озвучку");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ticker
+  // ---------------------------------------------------------------------------
+  function renderTicker() {
+    const track = $("#tickerTrack");
+    if (!track) return;
+
+    const numbers = [1, 7, 14, 25, 30, 36, 86, 89, 101, 116, 129];
+    const items = numbers
+      .map((number) => getVerb(number))
+      .filter(Boolean)
+      .map(
+        (verb) =>
+          `<span class="ticker-item">${escapeHtml(verb.inf)} <i>·</i> ${escapeHtml(
+            verb.past
+          )} <i>·</i> ${escapeHtml(verb.pp)}</span>`
+      )
+      .join("");
+
+    const group = `<div class="ticker-group">${items}</div>`;
+    track.innerHTML = group + group;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Progress UI
+  // ---------------------------------------------------------------------------
+  function updateProgressUI() {
+    const total = VERBS.length;
+    const knownCount = state.known.size;
+    const percent = total ? Math.round((knownCount / total) * 100) : 0;
+
+    $$("[data-known-count]").forEach((element) => {
+      element.textContent = String(knownCount);
+    });
+
+    $$("[data-progress-ring]").forEach((ring) => {
+      ring.style.setProperty("--progress", String(percent));
+    });
+
+    $$("[data-overall-percent]").forEach((element) => {
+      element.textContent = `${percent}%`;
+    });
+
+    const headerProgress = $("#headerProgress");
+    if (headerProgress) {
+      headerProgress.setAttribute("aria-label", `Выучено ${knownCount} из ${total} глаголов`);
+    }
+
+    const overallProgress = $("#overallProgress");
+    if (overallProgress) {
+      overallProgress.setAttribute(
+        "aria-label",
+        `Общий прогресс: выучено ${knownCount} из ${total} глаголов, ${percent}%`
+      );
+    }
+
+    RANGE_KEYS.forEach((rangeKey) => {
+      const numbers = getRangeNumbers(rangeKey);
+      const done = numbers.filter((number) => state.known.has(number)).length;
+      const rangePercent = numbers.length ? Math.round((done / numbers.length) * 100) : 0;
+
+      $$(`[data-range-known="${rangeKey}"]`).forEach((element) => {
+        element.textContent = String(done);
+      });
+
+      $$(`[data-range-bar="${rangeKey}"]`).forEach((bar) => {
+        bar.style.width = `${rangePercent}%`;
+      });
+    });
+  }
+
+  function updateRangeUI() {
+    $$(".range-card").forEach((card) => {
+      const active = card.dataset.range === state.range;
+      card.classList.toggle("is-active", active);
+      card.setAttribute("aria-pressed", String(active));
+    });
+
+    const missingNote = $("#missingNote");
+    if (missingNote) {
+      missingNote.hidden = state.range === "part1";
+    }
+  }
+
+  function updateModeUI() {
+    $$(".mode-tab").forEach((tab) => {
+      const active = tab.dataset.mode === state.mode;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
+
+    $$(".main-nav-link").forEach((link) => {
+      const active = link.dataset.mode === state.mode;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    });
+
+    $$(".panel").forEach((panel) => {
+      panel.hidden = panel.dataset.panel !== state.mode;
+    });
+
+    const hint = $("#modeHint");
+    if (hint) hint.textContent = MODE_META[state.mode].hint;
+  }
+
+  function renderChrome() {
+    updateRangeUI();
+    updateModeUI();
+    updateProgressUI();
+  }
+
+  function renderAll() {
+    renderChrome();
+    renderActivePanel();
+  }
+
+  function renderActivePanel() {
+    switch (state.mode) {
+      case "cards":
+        renderStudy();
+        break;
+      case "quiz":
+        renderQuiz();
+        break;
+      case "write":
+        renderWriting();
+        break;
+      case "dictionary":
+        renderDictionary();
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Range and mode changes
+  // ---------------------------------------------------------------------------
+  function setRange(rangeKey) {
+    if (!RANGE_KEYS.includes(rangeKey) || rangeKey === state.range) return;
+
+    state.range = rangeKey;
+    state.dictionary.query = "";
+    state.dictionary.filter = "all";
+    startStudy("learn");
+    resetQuiz();
+    resetWriting();
+    persistState();
+    renderAll();
+  }
+
+  function setMode(mode, options = {}) {
+    if (!MODE_KEYS.includes(mode)) return;
+
+    state.mode = mode;
+    if (mode !== "cards" && state.study) {
+      state.study.flipped = false;
+    }
+    persistState();
+    updateModeUI();
+
+    if (options.scroll) scrollToWorkspace();
+
+    renderActivePanel();
+    announce(`Режим: ${MODE_META[mode].label}.`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Study (flashcards)
+  // ---------------------------------------------------------------------------
+  function startStudy(session = "learn") {
+    const numbers = getRangeNumbers(state.range);
+    const queue =
+      session === "review"
+        ? shuffle(numbers)
+        : shuffle(numbers.filter((number) => !state.known.has(number)));
+
+    state.study = {
+      queue,
+      index: 0,
+      flipped: false,
+      session,
+      finished: false,
+      empty: queue.length === 0,
+    };
+  }
+
+  function currentStudyVerb() {
+    if (!state.study || !state.study.queue.length) return null;
+    return getVerb(state.study.queue[state.study.index]);
+  }
+
+  function studyAsideHTML() {
+    const numbers = getRangeNumbers(state.range);
+    const total = numbers.length;
+    const learned = numbers.filter((number) => state.known.has(number)).length;
+    const percent = total ? Math.round((learned / total) * 100) : 0;
+
+    return `
+      <aside class="study-aside" aria-label="Прогресс по выбранному разделу">
+        <p class="aside-kicker">В этом разделе</p>
+        <div class="aside-progress-head">
+          <strong>${learned}<span> / ${total}</span></strong>
+          <span>${percent}%</span>
+        </div>
+        <div class="progress-bar" aria-hidden="true"><span style="width:${percent}%"></span></div>
+        <p class="aside-text">Отмечайте «Знаю», когда обе формы вспоминаются без подсказки. Словарь и тест помогут вернуться к тому, что пока забывается.</p>
+        <div class="aside-rule"></div>
+        <p class="aside-kicker">Горячие клавиши</p>
+        <ul class="shortcuts">
+          <li><span>Перевернуть карточку</span><span class="shortcut-keys"><kbd>Space</kbd></span></li>
+          <li><span>Повторить</span><span class="shortcut-keys"><kbd>←</kbd></span></li>
+          <li><span>Отметить «Знаю»</span><span class="shortcut-keys"><kbd>→</kbd></span></li>
+        </ul>
+        <button type="button" class="aside-action aside-action-primary" data-mode="quiz">
+          <span>Проверить себя в тесте</span>
+          ${icon("arrow-right")}
+        </button>
+      </aside>
+    `;
+  }
+
+  function renderStudyCard(focus = false) {
+    const st = state.study;
+    const verb = currentStudyVerb();
+    if (!verb) return;
+
+    const total = st.queue.length;
+    const position = st.index + 1;
+    const flipped = st.flipped;
+    const queuePercent = total ? Math.round((st.index / total) * 100) : 0;
+    const frontWordClass = wordSizeClass(verb.inf);
+    const backInfinityClass = wordSizeClass(verb.inf);
+    const formsClass = formsSizeClass(verb.past, verb.pp);
+
+    const frontInert = flipped ? "inert" : "";
+    const backInert = flipped ? "" : "inert";
+
+    const panel = $("#panel-cards");
+    panel.innerHTML = `
+      <div class="study-layout">
+        <div class="study-main">
+          <div class="study-meta">
+            <div class="study-count">
+              <span class="meta-label">${st.session === "review" ? "Повторение" : "Карточка"}</span>
+              <strong>${String(position).padStart(2, "0")} <span>/ ${String(total).padStart(
+                2,
+                "0"
+              )}</span></strong>
+            </div>
+            <button type="button" class="text-button" data-action="study-shuffle">
+              ${icon("shuffle")}
+              Перемешать
+            </button>
+          </div>
+
+          <div class="flashcard${flipped ? " is-flipped" : ""}" tabindex="-1">
+            <div class="flashcard-face flashcard-front" data-card-flip aria-hidden="${flipped}" ${frontInert}>
+              <div class="card-top">
+                <span class="card-number">№ ${verb.number}</span>
+                <span class="card-kicker">Infinitive</span>
+                ${audioButton(verb.inf, `Произнести ${verb.inf}`)}
+              </div>
+              <div class="card-center">
+                <h3 class="card-word ${frontWordClass}">${escapeHtml(verb.inf)}</h3>
+                <p class="card-transcription">${escapeHtml(verb.infTr)}</p>
+                <p class="card-translation">${escapeHtml(verb.translation)}</p>
+              </div>
+              <div class="card-bottom">
+                <p class="card-prompt">Вспомните Past Simple и Participle II</p>
+                <button type="button" class="btn btn-primary btn-card" data-action="study-flip">
+                  Показать формы
+                  <kbd class="kbd kbd-space">Space</kbd>
+                </button>
+              </div>
+            </div>
+
+            <div class="flashcard-face flashcard-back" aria-hidden="${!flipped}" ${backInert}>
+              <div class="card-top">
+                <span class="card-number">№ ${verb.number}</span>
+                <span class="card-kicker">Три формы</span>
+                ${audioButton(allFormsSpeech(verb), "Прослушать три формы")}
+              </div>
+              <div class="back-header">
+                <h3 class="back-infinitive ${backInfinityClass}">${escapeHtml(verb.inf)}</h3>
+                <p class="back-translation">${escapeHtml(verb.translation)}</p>
+              </div>
+              <div class="forms-grid ${formsClass}">
+                <div class="form-block">
+                  <div class="form-top">
+                    <span class="form-label">Past Simple</span>
+                    <span class="form-index">II</span>
+                  </div>
+                  <strong class="form-value">${escapeHtml(verb.past)}</strong>
+                  <span class="form-tr">${escapeHtml(verb.pastTr)}</span>
+                </div>
+                <div class="form-block">
+                  <div class="form-top">
+                    <span class="form-label">Participle II</span>
+                    <span class="form-index">III</span>
+                  </div>
+                  <strong class="form-value">${escapeHtml(verb.pp)}</strong>
+                  <span class="form-tr">${escapeHtml(verb.ppTr)}</span>
+                </div>
+              </div>
+              <div class="card-bottom back-bottom">
+                <div class="choice-row">
+                  <button type="button" class="btn btn-ghost" data-action="study-repeat">
+                    ${icon("repeat")}
+                    Повторить
+                    <kbd class="kbd">←</kbd>
+                  </button>
+                  <button type="button" class="btn btn-know" data-action="study-know">
+                    ${icon("check")}
+                    Знаю
+                    <kbd class="kbd">→</kbd>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="study-footer">
+            <div class="study-progress" aria-hidden="true"><span style="width:${queuePercent}%"></span></div>
+            <span class="study-footer-note">Пройдено ${st.index} из ${total}</span>
+          </div>
+        </div>
+        ${studyAsideHTML()}
+      </div>
+    `;
+
+    if (focus) {
+      focusAfterRender($("#panel-cards .flashcard"));
+      announce(
+        `Карточка ${position} из ${total}. ${verb.inf}. ${verb.translation}. Вспомните формы.`
+      );
+    }
+  }
+
+  function completionActionsHTML({ remaining, total, session }) {
+    if (remaining > 0) {
+      return `
+        <button type="button" class="btn btn-primary btn-large" data-action="study-start-learn">
+          Повторить оставшиеся (${remaining})
+          ${icon("arrow-right")}
+        </button>
+        <button type="button" class="btn btn-secondary btn-large" data-mode="quiz">
+          Проверить себя в тесте
+        </button>
+      `;
+    }
+
+    if (session === "review") {
+      return `
+        <button type="button" class="btn btn-primary btn-large" data-mode="quiz">
+          Закрепить в тесте
+          ${icon("arrow-right")}
+        </button>
+        <button type="button" class="btn btn-secondary btn-large" data-action="study-start-review">
+          Повторить ещё раз
+        </button>
+      `;
+    }
+
+    return `
+      <button type="button" class="btn btn-primary btn-large" data-mode="quiz">
+        Пройти тест
+        ${icon("arrow-right")}
+      </button>
+      <button type="button" class="btn btn-secondary btn-large" data-action="study-start-review">
+        Повторить все карточки
+      </button>
+    `;
+  }
+
+  function renderStudyCompletion({ empty = false } = {}) {
+    const st = state.study;
+    const numbers = getRangeNumbers(state.range);
+    const total = numbers.length;
+    const learned = numbers.filter((number) => state.known.has(number)).length;
+    const remaining = total - learned;
+    const perfect = remaining === 0;
+    const rangeLabel =
+      state.range === "all" ? "Весь список" : RANGE_META[state.range].title;
+    const completedBySession = Boolean(st && st.finished);
+    const showConfetti = perfect && completedBySession;
+
+    let title;
+    let text;
+    let kicker;
+    let finishIcon;
+
+    if (empty) {
+      title = "Всё уже выучено.";
+      text = `В этом разделе ${pluralizeVerbs(total)}. Отмечайте «Знаю» только тогда, когда формы действительно вспоминаются без подсказки.`;
+      kicker = "Готово";
+      finishIcon = "check-circle";
+    } else if (perfect) {
+      title =
+        st.session === "review"
+          ? "Повторение завершено."
+          : state.range === "all"
+          ? "Весь список пройден."
+          : `${rangeLabel} пройдена.`;
+      text =
+        st.session === "review"
+          ? `Вы прошли все ${pluralizeVerbs(total)} ещё раз — формы остаются на месте.`
+          : `Вы отметили как выученные все ${pluralizeVerbs(total)}. Теперь их можно закрепить в тесте.`;
+      kicker = st.session === "review" ? "Повторение" : "Круг завершён";
+      finishIcon = "check-circle";
+    } else {
+      title = "Круг завершён.";
+      text = `Выучено ${learned} из ${total}. Осталось ${pluralizeVerbs(
+        remaining
+      )} — их можно пройти ещё раз прямо сейчас.`;
+      kicker = st.session === "review" ? "Повторение" : "Круг завершён";
+      finishIcon = "repeat";
+    }
+
+    const actions = empty
+      ? `
+        <button type="button" class="btn btn-primary btn-large" data-mode="quiz">
+          Проверить себя в тесте
+          ${icon("arrow-right")}
+        </button>
+        <button type="button" class="btn btn-secondary btn-large" data-action="study-start-review">
+          Повторить все карточки
+        </button>
+      `
+      : completionActionsHTML({ remaining, total, session: st.session });
+
+    const panel = $("#panel-cards");
+    panel.innerHTML = `
+      <div class="study-layout">
+        <div class="study-main">
+          <div class="study-meta">
+            <div class="study-count">
+              <span class="meta-label">${kicker}</span>
+              <strong>${String(total).padStart(2, "0")} <span>глаголов</span></strong>
+            </div>
+          </div>
+          <section class="completion-card ${perfect ? "is-complete" : ""}" aria-label="${escapeHtml(
+            title
+          )}">
+            ${showConfetti ? confettiMarkup() : ""}
+            <div class="completion-icon">${icon(finishIcon)}</div>
+            <p class="eyebrow">${kicker}</p>
+            <h3 tabindex="-1">${escapeHtml(title)}</h3>
+            <p>${escapeHtml(text)}</p>
+            <div class="completion-stats" aria-label="Итоги круга">
+              <div><strong>${learned}</strong><span>выучено</span></div>
+              <div><strong>${remaining}</strong><span>осталось</span></div>
+              <div><strong>${total}</strong><span>в разделе</span></div>
+            </div>
+            <div class="completion-actions">${actions}</div>
+          </section>
+        </div>
+        ${studyAsideHTML()}
+      </div>
+    `;
+
+    if (!empty && showConfetti) {
+      announce(`${title} Выучено ${learned} из ${total}.`);
+    } else {
+      announce(`${title} ${text}`);
+    }
+  }
+
+  function renderStudy(options = {}) {
+    const focus = Boolean(options.focus);
+    const st = state.study;
+
+    if (!st) {
+      startStudy("learn");
+      renderStudy(options);
+      return;
+    }
+
+    if (!st.queue.length) {
+      renderStudyCompletion({ empty: true });
+      if (focus) focusAfterRender($("#panel-cards .completion-card h3"));
+      return;
+    }
+
+    if (st.finished) {
+      renderStudyCompletion();
+      if (focus) focusAfterRender($("#panel-cards .completion-card h3"));
+      return;
+    }
+
+    renderStudyCard(focus);
+  }
+
+  function syncFlashcardFlip() {
+    const card = $("#panel-cards .flashcard");
+    if (!card) return;
+
+    const flipped = Boolean(state.study.flipped);
+    const front = $(".flashcard-front", card);
+    const back = $(".flashcard-back", card);
+
+    card.classList.toggle("is-flipped", flipped);
+
+    if (front) {
+      front.inert = flipped;
+      front.setAttribute("aria-hidden", String(flipped));
+    }
+    if (back) {
+      back.inert = !flipped;
+      back.setAttribute("aria-hidden", String(!flipped));
+    }
+  }
+
+  function setStudyFlip(flipped) {
+    if (!state.study || state.study.finished || !state.study.queue.length) return;
+
+    state.study.flipped = flipped;
+    syncFlashcardFlip();
+
+    const verb = currentStudyVerb();
+    focusAfterRender($("#panel-cards .flashcard"));
+
+    if (flipped && verb) {
+      announce(`Past Simple: ${verb.past}. Participle II: ${verb.pp}.`);
+    } else {
+      announce("Карточка перевёрнута обратной стороной.");
+    }
+  }
+
+  function advanceStudy() {
+    const st = state.study;
+    st.index += 1;
+    st.flipped = false;
+
+    if (st.index >= st.queue.length) {
+      st.finished = true;
+      renderStudy({ focus: true });
+      return;
+    }
+
+    renderStudy({ focus: true });
+  }
+
+  function handleStudyKnow() {
+    const st = state.study;
+    if (!st || st.finished || !st.queue.length || !st.flipped) return;
+
+    const number = st.queue[st.index];
+    const verb = getVerb(number);
+    const firstTime = !state.known.has(number);
+
+    state.known.add(number);
+    if (firstTime) {
+      persistState();
+      updateProgressUI();
+    }
+
+    if (firstTime) {
+      announce(`${verb.inf} — добавлено в выученные.`);
+    }
+    advanceStudy();
+  }
+
+  function handleStudyRepeat() {
+    const st = state.study;
+    if (!st || st.finished || !st.queue.length || !st.flipped) return;
+    advanceStudy();
+  }
+
+  function handleStudyShuffle() {
+    const st = state.study;
+    if (!st || st.finished || !st.queue.length) return;
+
+    const remaining = st.queue.slice(st.index);
+    st.queue = shuffle(remaining);
+    st.index = 0;
+    st.flipped = false;
+    st.finished = false;
+    renderStudy({ focus: true });
+    announce("Оставшиеся карточки перемешаны.");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Quiz
+  // ---------------------------------------------------------------------------
+  function resetQuiz() {
+    state.quiz = {
+      stage: "start",
+      questions: [],
+      index: 0,
+      correct: 0,
+      wrong: [],
+      selected: null,
+      answered: false,
+    };
+  }
+
+  function valueForQuestion(verb, type) {
+    if (type === "meaning") return verb.translation;
+    if (type === "forms") return `${verb.past} / ${verb.pp}`;
+    return verb.inf;
+  }
+
+  function createQuizQuestion(verb, type, pool) {
+    const correctValue = valueForQuestion(verb, type);
+    const wrongValues = [];
+
+    for (const candidate of shuffle(pool.filter((item) => item.number !== verb.number))) {
+      const value = valueForQuestion(candidate, type);
+      if (value !== correctValue && !wrongValues.includes(value)) {
+        wrongValues.push(value);
+      }
+      if (wrongValues.length === 3) break;
+    }
+
+    const options = shuffle([
+      { label: correctValue, isCorrect: true },
+      ...wrongValues.map((label) => ({ label, isCorrect: false })),
+    ]);
+
+    const base = {
+      verbNumber: verb.number,
+      type,
+      options,
+      correctIndex: options.findIndex((option) => option.isCorrect),
+      selected: null,
+      answered: false,
+    };
+
+    if (type === "meaning") {
+      return {
+        ...base,
+        kicker: "Перевод",
+        question: "Что значит этот глагол?",
+        promptMain: verb.inf,
+        promptSub: verb.infTr,
+      };
+    }
+
+    if (type === "forms") {
+      return {
+        ...base,
+        kicker: "Формы",
+        question: "Выберите Past Simple и Participle II",
+        promptMain: verb.inf,
+        promptSub: verb.translation,
+      };
+    }
+
+    return {
+      ...base,
+      kicker: "Инфинитив",
+      question: "Какой инфинитив у этих форм?",
+      promptMain: `${verb.past} / ${verb.pp}`,
+      promptSub: verb.translation,
+    };
+  }
+
+  function buildQuizTypeBag(length) {
+    const bag = [];
+    while (bag.length < length) {
+      bag.push(...shuffle([...QUIZ_TYPES]));
+    }
+    return shuffle(bag.slice(0, length));
+  }
+
+  function startQuizRound() {
+    const pool = getRangeVerbs(state.range);
+    const picked = sample(pool, QUIZ_LENGTH);
+    const types = buildQuizTypeBag(picked.length);
+    const questions = picked.map((verb, index) =>
+      createQuizQuestion(verb, types[index], pool)
+    );
+
+    state.quiz = {
+      stage: "playing",
+      questions,
+      index: 0,
+      correct: 0,
+      wrong: [],
+      selected: null,
+      answered: false,
+    };
+
+    renderQuiz({ focusOption: true });
+    announce(`Тест начат. ${questions.length} вопросов.`);
+  }
+
+  function currentQuizQuestion() {
+    return state.quiz.questions[state.quiz.index];
+  }
+
+  function quizStartHTML() {
+    const range = RANGE_META[state.range];
+    const best = state.quizBest[state.range];
+    const hasBest = typeof best === "number";
+    const bestText = hasBest
+      ? `Лучший результат в разделе: <strong>${best} / ${QUIZ_LENGTH}</strong>`
+      : "Первый заход — пока без рекорда";
+
+    return `
+      <div class="practice-start">
+        <div class="practice-copy">
+          <p class="eyebrow">Тест · ${QUIZ_LENGTH} вопросов</p>
+          <h3>Проверьте, что осталось в памяти.</h3>
+          <p class="practice-lead">Десять смешанных вопросов по диапазону ${escapeHtml(
+            range.label
+          )}: перевод, две формы и поиск инфинитива. Без таймера — думайте спокойно.</p>
+          <div class="practice-chips">
+            <span class="practice-chip">${icon("spark")} Перевод</span>
+            <span class="practice-chip">${icon("spark")} Формы</span>
+            <span class="practice-chip">${icon("spark")} Инфинитив</span>
+          </div>
+          <div class="practice-best ${hasBest ? "" : "is-empty"}">
+            ${icon(hasBest ? "check-circle" : "spark")}
+            <span>${bestText}</span>
+          </div>
+          <div class="practice-actions">
+            <button type="button" class="btn btn-primary btn-large" data-action="quiz-start">
+              Начать тест
+              ${icon("arrow-right")}
+            </button>
+            <span class="practice-note">10 вопросов · примерно 3 минуты</span>
+          </div>
+        </div>
+        <div class="practice-visual" data-kind="quiz" aria-hidden="true">
+          <div>
+            <span class="visual-kicker">Раунд</span>
+            <strong class="visual-number">10</strong>
+            <span class="visual-caption">вопросов<br>примерно 3 минуты</span>
+          </div>
+          <div class="visual-stack">
+            <span class="visual-option"><i>A</i> arise / arose</span>
+            <span class="visual-option"><i>B</i> broke / broken</span>
+            <span class="visual-option"><i>C</i> wrote / written</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function quizPlayingHTML() {
+    const quiz = state.quiz;
+    const question = currentQuizQuestion();
+    const total = quiz.questions.length;
+    const number = quiz.index + 1;
+    const answered = quiz.answered;
+    const selected = quiz.selected;
+    const isCorrectSelected = answered && selected !== null && selected >= 0
+      ? Boolean(question.options[selected].isCorrect)
+      : false;
+    const correctOption = question.options[question.correctIndex];
+    const verb = getVerb(question.verbNumber);
+    const progress = Math.round(((quiz.index + (answered ? 1 : 0)) / total) * 100);
+    const promptClass = question.promptMain.length >= 9 ? " is-long" : "";
+    const nextLabel = number >= total ? "Показать результат" : "Следующий вопрос";
+
+    const optionsHTML = question.options
+      .map((option, index) => {
+        const classes = ["quiz-option"];
+        const isCorrect = answered && option.isCorrect;
+        const isWrong = answered && selected === index && !option.isCorrect;
+
+        if (isCorrect) classes.push("is-correct");
+        if (isWrong) classes.push("is-wrong");
+        if (answered && !isCorrect && !isWrong) classes.push("is-muted");
+
+        const mark = isCorrect
+          ? `<span class="option-mark">${icon("check")}</span>`
+          : isWrong
+          ? `<span class="option-mark">${icon("close")}</span>`
+          : "";
+
+        return `
+          <button type="button" class="${classes.join(" ")}" data-action="quiz-answer" data-option="${index}" ${
+          answered ? "disabled" : ""
+        }>
+            <span class="option-letter">${"ABCD"[index]}</span>
+            <span class="option-text">${escapeHtml(option.label)}</span>
+            ${mark}
+          </button>
+        `;
+      })
+      .join("");
+
+    const feedback = answered
+      ? `
+        <div class="feedback ${isCorrectSelected ? "is-correct" : "is-wrong"}" role="status">
+          <span class="feedback-icon">${icon(isCorrectSelected ? "check" : "close")}</span>
+          <div>
+            <p class="feedback-title">${
+              isCorrectSelected
+                ? "Верно!"
+                : `Правильный ответ: ${escapeHtml(correctOption.label)}`
+            }</p>
+            <p class="feedback-detail">${escapeHtml(verbLine(verb))}</p>
+          </div>
+        </div>
+      `
+      : "";
+
+    const actions = answered
+      ? `
+        <div class="quiz-actions">
+          <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
+          <button type="button" class="btn btn-primary" data-action="quiz-next">
+            ${nextLabel}
+            ${icon("arrow-right")}
+          </button>
+        </div>
+      `
+      : `
+        <div class="quiz-actions">
+          <p class="quiz-shortcut-note">Клавиши <kbd>1</kbd>–<kbd>4</kbd> тоже работают</p>
+        </div>
+      `;
+
+    return `
+      <div class="quiz-shell">
+        <div class="quiz-top">
+          <div>
+            <span class="quiz-kicker">${escapeHtml(question.kicker)}</span>
+            <h3>${escapeHtml(question.question)}</h3>
+          </div>
+          <span class="quiz-counter">Вопрос ${number} из ${total}</span>
+        </div>
+        <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+        <div class="quiz-prompt">
+          <div class="quiz-prompt-main${promptClass}">${escapeHtml(question.promptMain)}</div>
+          <div class="quiz-prompt-sub">${escapeHtml(question.promptSub)}</div>
+        </div>
+        <div class="quiz-options" role="group" aria-label="Варианты ответа">${optionsHTML}</div>
+        ${feedback}
+        ${actions}
+      </div>
+    `;
+  }
+
+  function quizResultCopy(score, total) {
+    const ratio = total ? score / total : 0;
+    if (score === total) {
+      return {
+        title: "Идеально. Формы на месте.",
+        text: `Все ${total} ответов верны. Теперь эти глаголы можно проверить в письме — попробуйте вспомнить формы без вариантов.`,
+      };
+    }
+    if (ratio >= 0.8) {
+      return {
+        title: "Почти идеально.",
+        text: `Верно ${score} из ${total}. Осталось подтянуть пару форм — и можно переходить к письменной практике.`,
+      };
+    }
+    if (ratio >= 0.6) {
+      return {
+        title: "Хорошая база.",
+        text: `Верно ${score} из ${total}. Загляните в разбор ошибок ниже, а затем повторите карточки.`,
+      };
+    }
+    return {
+      title: "Есть куда расти.",
+      text: `Верно ${score} из ${total}. Это нормальная точка старта: разберите ошибки и вернитесь к карточкам.`,
+    };
+  }
+
+  function wrongListHTML(numbers) {
+    if (!numbers.length) {
+      return '<div class="wrong-empty">Ошибок нет — все ответы верны.</div>';
+    }
+
+    const items = numbers
+      .map((number) => {
+        const verb = getVerb(number);
+        if (!verb) return "";
+        return `
+          <div class="result-wrong-item">
+            <span class="wrong-number">№ ${verb.number}</span>
+            <div class="wrong-main">
+              <div class="wrong-word">${escapeHtml(verb.inf)}</div>
+              <div class="wrong-forms">${escapeHtml(verb.past)} — ${escapeHtml(verb.pp)}</div>
+            </div>
+            <div class="wrong-translation">${escapeHtml(verb.translation)}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    return `<div class="result-wrong-list">${items}</div>`;
+  }
+
+  function quizResultHTML() {
+    const quiz = state.quiz;
+    const total = quiz.questions.length;
+    const score = quiz.correct;
+    const copy = quizResultCopy(score, total);
+    const ratio = total ? score / total : 0;
+    const best = state.quizBest[state.range];
+
+    return `
+      <section class="result-shell" aria-labelledby="quiz-result-title">
+        ${ratio >= 0.8 ? confettiMarkup(24) : ""}
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${score}</strong>
+            <span>из ${total}</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Результат теста</p>
+            <h3 id="quiz-result-title" tabindex="-1">${escapeHtml(copy.title)}</h3>
+            <p>${escapeHtml(copy.text)}</p>
+            <div class="result-best">
+              ${icon("check-circle")}
+              <span>Лучший результат: ${best} / ${total}</span>
+            </div>
+          </div>
+        </div>
+        <div class="result-wrong">
+          <h4>Разобрать ошибки</h4>
+          <p class="result-wrong-note">Эти глаголы стоит повторить в карточках.</p>
+          ${wrongListHTML(quiz.wrong)}
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-large" data-action="quiz-start">
+            Пройти ещё раз
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
+            К карточкам
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderQuiz(options = {}) {
+    const panel = $("#panel-quiz");
+
+    if (state.quiz.stage === "start") {
+      panel.innerHTML = quizStartHTML();
+      if (options.focusStart) focusAfterRender('[data-action="quiz-start"]');
+      return;
+    }
+
+    if (state.quiz.stage === "playing") {
+      panel.innerHTML = quizPlayingHTML();
+      if (options.focusOption) focusAfterRender("#panel-quiz .quiz-option");
+      if (options.focusNext) focusAfterRender('#panel-quiz [data-action="quiz-next"]');
+      return;
+    }
+
+    panel.innerHTML = quizResultHTML();
+    if (options.focusHeading) focusAfterRender("#quiz-result-title");
+  }
+
+  function answerQuiz(optionIndex) {
+    const quiz = state.quiz;
+    if (quiz.stage !== "playing" || quiz.answered) return;
+    const question = currentQuizQuestion();
+    if (!question || optionIndex < 0 || optionIndex >= question.options.length) return;
+
+    quiz.answered = true;
+    quiz.selected = optionIndex;
+    const isCorrect = Boolean(question.options[optionIndex].isCorrect);
+
+    if (isCorrect) {
+      quiz.correct += 1;
+    } else {
+      quiz.wrong.push(question.verbNumber);
+    }
+
+    const verb = getVerb(question.verbNumber);
+    announce(
+      isCorrect
+        ? `Верно. ${verb.inf} — ${verb.past} — ${verb.pp}.`
+        : `Неверно. Правильный ответ: ${question.options[question.correctIndex].label}.`
+    );
+
+    renderQuiz({ focusNext: true });
+  }
+
+  function nextQuiz() {
+    const quiz = state.quiz;
+    if (quiz.stage !== "playing" || !quiz.answered) return;
+
+    if (quiz.index + 1 < quiz.questions.length) {
+      quiz.index += 1;
+      quiz.selected = null;
+      quiz.answered = false;
+      renderQuiz({ focusOption: true });
+      return;
+    }
+
+    quiz.stage = "result";
+    const previousBest = state.quizBest[state.range];
+    if (typeof previousBest !== "number" || quiz.correct > previousBest) {
+      state.quizBest[state.range] = quiz.correct;
+    }
+    persistState();
+    renderQuiz({ focusHeading: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Writing
+  // ---------------------------------------------------------------------------
+  function blankWritingDraft() {
+    return { past: "", pp: "" };
+  }
+
+  function resetWriting() {
+    state.writing = {
+      stage: "start",
+      queue: [],
+      index: 0,
+      correct: 0,
+      wrong: [],
+      checked: false,
+      pastOk: false,
+      ppOk: false,
+      draft: blankWritingDraft(),
+    };
+  }
+
+  function startWritingRound() {
+    const pool = getRangeVerbs(state.range);
+    const picked = sample(pool, WRITE_LENGTH);
+
+    state.writing = {
+      stage: "playing",
+      queue: picked.map((verb) => verb.number),
+      index: 0,
+      correct: 0,
+      wrong: [],
+      checked: false,
+      pastOk: false,
+      ppOk: false,
+      draft: blankWritingDraft(),
+    };
+
+    renderWriting({ focusInput: true });
+    announce(`Письменная практика начата. ${picked.length} слов.`);
+  }
+
+  function currentWritingVerb() {
+    if (!state.writing || !state.writing.queue.length) return null;
+    return getVerb(state.writing.queue[state.writing.index]);
+  }
+
+  function writingStartHTML() {
+    const range = RANGE_META[state.range];
+    const best = state.writeBest[state.range];
+    const hasBest = typeof best === "number";
+    const bestText = hasBest
+      ? `Лучший результат в разделе: <strong>${best} / ${WRITE_LENGTH}</strong>`
+      : "Первый заход — пока без рекорда";
+
+    return `
+      <div class="practice-start">
+        <div class="practice-copy">
+          <p class="eyebrow">Письмо · ${WRITE_LENGTH} глаголов</p>
+          <h3>Соберите формы по памяти.</h3>
+          <p class="practice-lead">Вы увидите инфинитив и перевод. Впишите Past Simple и Participle II — регистр и лишние пробелы не важны. Если форма не вспоминается, честно нажмите «Не помню».</p>
+          <div class="practice-chips">
+            <span class="practice-chip">${icon("spark")} ${escapeHtml(range.label)}</span>
+            <span class="practice-chip">${icon("spark")} 2 формы</span>
+            <span class="practice-chip">${icon("spark")} Проверка сразу</span>
+          </div>
+          <div class="practice-best ${hasBest ? "" : "is-empty"}">
+            ${icon(hasBest ? "check-circle" : "spark")}
+            <span>${bestText}</span>
+          </div>
+          <div class="practice-actions">
+            <button type="button" class="btn btn-primary btn-large" data-action="write-start">
+              Начать письмо
+              ${icon("arrow-right")}
+            </button>
+            <span class="practice-note">10 слов · примерно 4 минуты</span>
+          </div>
+        </div>
+        <div class="practice-visual" data-kind="write" aria-hidden="true">
+          <div>
+            <span class="visual-kicker">Письмо</span>
+            <strong class="visual-number">2</strong>
+            <span class="visual-caption">формы<br>на каждый глагол</span>
+          </div>
+          <div class="visual-stack">
+            <span class="visual-field"><span>Past Simple</span><i></i></span>
+            <span class="visual-field"><span>Participle II</span><i></i></span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function writingPlayingHTML() {
+    const writing = state.writing;
+    const verb = currentWritingVerb();
+    const total = writing.queue.length;
+    const number = writing.index + 1;
+    const checked = writing.checked;
+    const progress = Math.round(((writing.index + (checked ? 1 : 0)) / total) * 100);
+    const nextLabel = number >= total ? "Показать результат" : "Следующее слово";
+
+    const pastValue = escapeHtml(writing.draft.past);
+    const ppValue = escapeHtml(writing.draft.pp);
+
+    const pastMark = checked
+      ? `<span class="field-mark is-visible ${writing.pastOk ? "is-correct" : "is-wrong"}">${icon(
+          writing.pastOk ? "check" : "close"
+        )}</span>`
+      : `<span class="field-mark"></span>`;
+    const ppMark = checked
+      ? `<span class="field-mark is-visible ${writing.ppOk ? "is-correct" : "is-wrong"}">${icon(
+          writing.ppOk ? "check" : "close"
+        )}</span>`
+      : `<span class="field-mark"></span>`;
+
+    const feedback = checked
+      ? `
+        <div class="feedback writing-feedback ${writing.pastOk && writing.ppOk ? "is-correct" : "is-wrong"}" role="status">
+          <span class="feedback-icon">${icon(writing.pastOk && writing.ppOk ? "check" : "close")}</span>
+          <div>
+            <p class="feedback-title">${
+              writing.pastOk && writing.ppOk
+                ? "Обе формы верны."
+                : `Правильный ответ: ${escapeHtml(verb.past)} / ${escapeHtml(verb.pp)}`
+            }</p>
+            <p class="feedback-detail">${escapeHtml(verbLine(verb))}</p>
+          </div>
+        </div>
+      `
+      : "";
+
+    const actions = checked
+      ? `
+        <div class="writing-form-actions">
+          <span class="writing-hint"><kbd>Enter</kbd> — дальше</span>
+          <button type="button" class="btn btn-primary" data-action="write-next">
+            ${nextLabel}
+            ${icon("arrow-right")}
+          </button>
+        </div>
+      `
+      : `
+        <div class="writing-form-actions">
+          <button type="submit" class="btn btn-primary" id="write-check">
+            Проверить
+            ${icon("check")}
+          </button>
+          <button type="button" class="btn btn-quiet" data-action="write-reveal">Не помню</button>
+          <span class="writing-hint"><kbd>Enter</kbd> — проверить</span>
+        </div>
+      `;
+
+    return `
+      <div class="writing-shell">
+        <div class="quiz-top">
+          <div>
+            <span class="quiz-kicker">Письменная практика</span>
+            <h3>Вспомните две формы</h3>
+          </div>
+          <span class="quiz-counter">Слово ${number} из ${total}</span>
+        </div>
+        <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+
+        <div class="writing-prompt">
+          <div>
+            <span class="card-label">Infinitive</span>
+            <h3 class="writing-prompt-main">${escapeHtml(verb.inf)}</h3>
+            <p class="writing-prompt-tr">${escapeHtml(verb.infTr)}</p>
+            <p class="writing-prompt-translation">${escapeHtml(verb.translation)}</p>
+          </div>
+          ${audioButton(verb.inf, `Произнести ${verb.inf}`)}
+        </div>
+
+        <form class="writing-form" id="writing-form" novalidate autocomplete="off">
+          <div class="writing-fields">
+            <div class="field">
+              <label for="write-past">Past Simple</label>
+              <div class="field-input-wrap">
+                <input
+                  id="write-past"
+                  name="past"
+                  type="text"
+                  value="${pastValue}"
+                  placeholder="Впишите форму"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-write-input
+                  ${checked ? "disabled" : ""}
+                  class="${checked ? (writing.pastOk ? "is-correct" : "is-wrong") : ""}"
+                >
+                ${pastMark}
+              </div>
+              ${
+                checked && !writing.pastOk
+                  ? `<p class="field-note">Верно: ${escapeHtml(verb.past)} ${escapeHtml(verb.pastTr)}</p>`
+                  : ""
+              }
+            </div>
+            <div class="field">
+              <label for="write-pp">Participle II</label>
+              <div class="field-input-wrap">
+                <input
+                  id="write-pp"
+                  name="pp"
+                  type="text"
+                  value="${ppValue}"
+                  placeholder="Впишите форму"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-write-input
+                  ${checked ? "disabled" : ""}
+                  class="${checked ? (writing.ppOk ? "is-correct" : "is-wrong") : ""}"
+                >
+                ${ppMark}
+              </div>
+              ${
+                checked && !writing.ppOk
+                  ? `<p class="field-note">Верно: ${escapeHtml(verb.pp)} ${escapeHtml(verb.ppTr)}</p>`
+                  : ""
+              }
+            </div>
+          </div>
+          ${feedback}
+          ${actions}
+        </form>
+      </div>
+    `;
+  }
+
+  function writingResultCopy(score, total) {
+    const ratio = total ? score / total : 0;
+    if (score === total) {
+      return {
+        title: "Идеально. Формы на месте.",
+        text: `Все ${total} слов написаны без ошибок. Отличный повод вернуться к карточкам и отметить уверенно знакомые глаголы.`,
+      };
+    }
+    if (ratio >= 0.8) {
+      return {
+        title: "Почти идеально.",
+        text: `Верно ${score} из ${total}. Пара форм ещё просит внимания — посмотрите разбор ниже.`,
+      };
+    }
+    if (ratio >= 0.6) {
+      return {
+        title: "Хорошая работа.",
+        text: `Верно ${score} из ${total}. Ошибки — не повод расстраиваться, а готовый список для следующего круга.`,
+      };
+    }
+    return {
+      title: "Всё впереди.",
+      text: `Верно ${score} из ${total}. Начните с разбора ошибок, затем повторите карточки — и возвращайтесь к письму.`,
+    };
+  }
+
+  function writingResultHTML() {
+    const writing = state.writing;
+    const total = writing.queue.length;
+    const score = writing.correct;
+    const copy = writingResultCopy(score, total);
+    const ratio = total ? score / total : 0;
+    const best = state.writeBest[state.range];
+
+    return `
+      <section class="result-shell" aria-labelledby="writing-result-title">
+        ${ratio >= 0.8 ? confettiMarkup(24) : ""}
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${score}</strong>
+            <span>из ${total}</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Результат письма</p>
+            <h3 id="writing-result-title" tabindex="-1">${escapeHtml(copy.title)}</h3>
+            <p>${escapeHtml(copy.text)}</p>
+            <div class="result-best">
+              ${icon("check-circle")}
+              <span>Лучший результат: ${best} / ${total}</span>
+            </div>
+          </div>
+        </div>
+        <div class="result-wrong">
+          <h4>Разобрать ошибки</h4>
+          <p class="result-wrong-note">Эти глаголы стоит повторить в карточках.</p>
+          ${wrongListHTML(writing.wrong)}
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-large" data-action="write-start">
+            Написать ещё раз
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
+            К карточкам
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderWriting(options = {}) {
+    const panel = $("#panel-write");
+
+    if (state.writing.stage === "start") {
+      panel.innerHTML = writingStartHTML();
+      if (options.focusStart) focusAfterRender('[data-action="write-start"]');
+      return;
+    }
+
+    if (state.writing.stage === "playing") {
+      panel.innerHTML = writingPlayingHTML();
+      if (options.focusInput) focusAfterRender("#write-past");
+      if (options.focusNext) focusAfterRender('#panel-write [data-action="write-next"]');
+      return;
+    }
+
+    panel.innerHTML = writingResultHTML();
+    if (options.focusHeading) focusAfterRender("#writing-result-title");
+  }
+
+  function finishWritingCheck(revealed = false) {
+    const writing = state.writing;
+    if (writing.stage !== "playing" || writing.checked) return;
+
+    const verb = currentWritingVerb();
+    if (!verb) return;
+
+    if (!revealed) {
+      const pastValue = writing.draft.past;
+      const ppValue = writing.draft.pp;
+      if (!pastValue.trim() || !ppValue.trim()) {
+        showToast("Впишите обе формы");
+        const emptyInput = !pastValue.trim() ? $("#write-past") : $("#write-pp");
+        if (emptyInput) emptyInput.focus();
+        return;
+      }
+
+      writing.pastOk = isFormCorrect(pastValue, verb.past);
+      writing.ppOk = isFormCorrect(ppValue, verb.pp);
+    } else {
+      writing.pastOk = false;
+      writing.ppOk = false;
+    }
+
+    writing.checked = true;
+    const allCorrect = writing.pastOk && writing.ppOk;
+
+    if (allCorrect) {
+      writing.correct += 1;
+    } else {
+      writing.wrong.push(verb.number);
+    }
+
+    renderWriting({ focusNext: true });
+    announce(
+      revealed
+        ? `Правильный ответ: ${verb.past}, ${verb.pp}.`
+        : allCorrect
+        ? "Обе формы верны."
+        : `Правильный ответ: ${verb.past}, ${verb.pp}.`
+    );
+  }
+
+  function nextWriting() {
+    const writing = state.writing;
+    if (writing.stage !== "playing" || !writing.checked) return;
+
+    if (writing.index + 1 < writing.queue.length) {
+      writing.index += 1;
+      writing.checked = false;
+      writing.pastOk = false;
+      writing.ppOk = false;
+      writing.draft = blankWritingDraft();
+      renderWriting({ focusInput: true });
+      return;
+    }
+
+    writing.stage = "result";
+    const previousBest = state.writeBest[state.range];
+    if (typeof previousBest !== "number" || writing.correct > previousBest) {
+      state.writeBest[state.range] = writing.correct;
+    }
+    persistState();
+    renderWriting({ focusHeading: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dictionary
+  // ---------------------------------------------------------------------------
+  function dictionaryFilteredVerbs() {
+    const query = state.dictionary.query.trim().toLowerCase();
+
+    return getRangeVerbs(state.range).filter((verb) => {
+      const known = state.known.has(verb.number);
+
+      if (state.dictionary.filter === "known" && !known) return false;
+      if (state.dictionary.filter === "learning" && known) return false;
+
+      if (!query) return true;
+
+      return [
+        String(verb.number),
+        verb.inf,
+        verb.past,
+        verb.pp,
+        verb.translation,
+      ].some((value) => value.toLowerCase().includes(query));
+    });
+  }
+
+  function dictionaryRowHTML(verb) {
+    const known = state.known.has(verb.number);
+    const knownMark = known
+      ? `<span class="known-dot" role="img" aria-label="Выучено">${icon("check")}</span>`
+      : "";
+
+    return `
+      <article class="verb-row">
+        <div class="dict-number">
+          <span>${verb.number}</span>
+          ${knownMark}
+        </div>
+        <div class="dict-form dict-word-cell">
+          <span class="dict-field-label">Infinitive</span>
+          <div class="dict-word">${escapeHtml(verb.inf)}</div>
+          <div class="dict-tr">${escapeHtml(verb.infTr)}</div>
+        </div>
+        <div class="dict-form dict-past-cell">
+          <span class="dict-field-label">Past Simple</span>
+          <div class="dict-simple-form">${escapeHtml(verb.past)}</div>
+          <div class="dict-simple-tr">${escapeHtml(verb.pastTr)}</div>
+        </div>
+        <div class="dict-form dict-pp-cell">
+          <span class="dict-field-label">Participle II</span>
+          <div class="dict-simple-form">${escapeHtml(verb.pp)}</div>
+          <div class="dict-simple-tr">${escapeHtml(verb.ppTr)}</div>
+        </div>
+        <div class="dict-translation-cell">
+          <span class="dict-field-label">Перевод</span>
+          <div class="dict-translation">${escapeHtml(verb.translation)}</div>
+        </div>
+        <div class="dict-audio">
+          ${audioButton(
+            allFormsSpeech(verb),
+            `Прослушать три формы: ${verb.inf}, ${verb.past}, ${verb.pp}`
+          )}
+        </div>
+      </article>
+    `;
+  }
+
+  function renderDictionary(options = {}) {
+    const panel = $("#panel-dictionary");
+    const total = getRangeVerbs(state.range).length;
+    const filtered = dictionaryFilteredVerbs();
+    const query = state.dictionary.query;
+
+    const activeElement = document.activeElement;
+    const restoreSelection =
+      activeElement && activeElement.id === "dict-search"
+        ? activeElement.selectionStart
+        : null;
+
+    const rows = filtered.length
+      ? filtered.map(dictionaryRowHTML).join("")
+      : `
+        <div class="dictionary-empty">
+          <strong>Ничего не найдено.</strong>
+          <p>Попробуйте другой запрос или сбросьте фильтр — в выбранном диапазоне ${pluralizeVerbs(
+            total
+          )}.</p>
+          <button type="button" class="btn btn-quiet" data-action="dict-reset">Сбросить поиск</button>
+        </div>
+      `;
+
+    panel.innerHTML = `
+      <div class="dictionary-surface">
+        <div class="dictionary-toolbar">
+          <div class="search-box">
+            ${icon("search")}
+            <input
+              id="dict-search"
+              class="search-input"
+              type="text"
+              inputmode="search"
+              enterkeyhint="search"
+              placeholder="Найти глагол или перевод"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Поиск по глаголам и переводу"
+              value="${escapeHtml(query)}"
+            >
+            ${
+              query
+                ? `<button type="button" class="search-clear" data-action="dict-clear" aria-label="Очистить поиск">${icon(
+                    "close"
+                  )}</button>`
+                : ""
+            }
+          </div>
+          <div class="dictionary-filters" role="group" aria-label="Фильтр по изученности">
+            <button type="button" class="filter-chip" data-dict-filter="all" aria-pressed="${
+              state.dictionary.filter === "all"
+            }">Все</button>
+            <button type="button" class="filter-chip" data-dict-filter="learning" aria-pressed="${
+              state.dictionary.filter === "learning"
+            }">Не выучено</button>
+            <button type="button" class="filter-chip" data-dict-filter="known" aria-pressed="${
+              state.dictionary.filter === "known"
+            }">Выучено</button>
+          </div>
+        </div>
+        <div class="dictionary-count">
+          Показано <strong>${filtered.length}</strong> из ${total}${query ? " · поиск по списку" : ""}
+        </div>
+
+        ${
+          filtered.length
+            ? `
+              <div class="dictionary-head" aria-hidden="true">
+                <span>№</span>
+                <span>Infinitive</span>
+                <span>Past Simple</span>
+                <span>Participle II</span>
+                <span>Перевод</span>
+                <span></span>
+              </div>
+              <div class="dictionary-list">${rows}</div>
+            `
+            : rows
+        }
+      </div>
+    `;
+
+    if (options.focusSearch) {
+      const input = $("#dict-search");
+      if (input) {
+        focusAfterRender(input);
+        if (typeof options.selectionStart === "number") {
+          const position = Math.min(options.selectionStart, input.value.length);
+          window.requestAnimationFrame(() => {
+            input.focus({ preventScroll: true });
+            try {
+              input.setSelectionRange(position, position);
+            } catch (error) {
+              // Some input types do not support selection ranges.
+            }
+          });
+        }
+      }
+    } else if (options.focusResults) {
+      focusAfterRender("#dict-search");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Global interactions
+  // ---------------------------------------------------------------------------
+  const infoDialog = $("#info-dialog");
+
+  function openInfoDialog() {
+    if (!infoDialog || infoDialog.open) return;
+    infoDialog.showModal();
+    document.body.classList.add("modal-open");
+  }
+
+  function closeInfoDialog() {
+    if (infoDialog && infoDialog.open) infoDialog.close();
+  }
+
+  function hideResetConfirm() {
+    const confirm = $("#resetConfirm");
+    const actions = $(".info-actions");
+    if (confirm) confirm.hidden = true;
+    if (actions) actions.hidden = false;
+  }
+
+  function handleDialogAction(action) {
+    if (action === "close-dialog") {
+      closeInfoDialog();
+      return;
+    }
+
+    if (action === "reset-progress-request") {
+      const confirm = $("#resetConfirm");
+      const actions = $(".info-actions");
+      if (confirm) confirm.hidden = false;
+      if (actions) actions.hidden = true;
+      return;
+    }
+
+    if (action === "reset-progress-cancel") {
+      hideResetConfirm();
+      return;
+    }
+
+    if (action === "reset-progress-confirm") {
+      resetProgress();
+      closeInfoDialog();
+      window.setTimeout(() => showToast("Прогресс сброшен"), 120);
+    }
+  }
+
+  function resetProgress() {
+    state.known.clear();
+    state.quizBest = {};
+    state.writeBest = {};
+    state.dictionary.query = "";
+    state.dictionary.filter = "all";
+
+    startStudy("learn");
+    resetQuiz();
+    resetWriting();
+    persistState();
+    renderAll();
+  }
+
+  function handleAction(element) {
+    const action = element.dataset.action;
+    if (!action) return;
+
+    if (action === "speak") {
+      speak(element.dataset.speak || "");
+      return;
+    }
+
+    if (action === "study-flip") {
+      if (!state.study) return;
+      setStudyFlip(!state.study.flipped);
+      return;
+    }
+
+    if (action === "study-repeat") {
+      handleStudyRepeat();
+      return;
+    }
+
+    if (action === "study-know") {
+      handleStudyKnow();
+      return;
+    }
+
+    if (action === "study-shuffle") {
+      handleStudyShuffle();
+      return;
+    }
+
+    if (action === "study-start-learn") {
+      if (!state.study) return;
+      startStudy("learn");
+      renderStudy({ focus: true });
+      return;
+    }
+
+    if (action === "study-start-review") {
+      startStudy("review");
+      renderStudy({ focus: true });
+      return;
+    }
+
+    if (action === "quiz-start") {
+      startQuizRound();
+      return;
+    }
+
+    if (action === "quiz-answer") {
+      answerQuiz(Number(element.dataset.option));
+      return;
+    }
+
+    if (action === "quiz-next") {
+      nextQuiz();
+      return;
+    }
+
+    if (action === "write-start") {
+      startWritingRound();
+      return;
+    }
+
+    if (action === "write-reveal") {
+      finishWritingCheck(true);
+      return;
+    }
+
+    if (action === "write-next") {
+      nextWriting();
+      return;
+    }
+
+    if (action === "dict-clear") {
+      state.dictionary.query = "";
+      renderDictionary({ focusSearch: true, selectionStart: 0 });
+      return;
+    }
+
+    if (action === "dict-reset") {
+      state.dictionary.query = "";
+      state.dictionary.filter = "all";
+      renderDictionary({ focusSearch: true, selectionStart: 0 });
+      return;
+    }
+
+    if (
+      action === "close-dialog" ||
+      action === "reset-progress-request" ||
+      action === "reset-progress-cancel" ||
+      action === "reset-progress-confirm"
+    ) {
+      handleDialogAction(action);
+    }
+  }
+
+  function handleClick(event) {
+    const target = event.target;
+
+    if (!(target instanceof Element)) return;
+
+    const dialogAction = target.closest("[data-action]");
+    if (dialogAction && infoDialog && infoDialog.contains(dialogAction)) {
+      handleAction(dialogAction);
+      return;
+    }
+
+    const openInfo = target.closest("[data-open-info]");
+    if (openInfo) {
+      openInfoDialog();
+      return;
+    }
+
+    const heroStart = target.closest("[data-hero-start]");
+    if (heroStart) {
+      setMode("cards");
+      scrollToWorkspace();
+      return;
+    }
+
+    const heroQuiz = target.closest("[data-hero-quiz]");
+    if (heroQuiz) {
+      setMode("quiz");
+      scrollToWorkspace();
+      return;
+    }
+
+    const rangeCard = target.closest("[data-range]");
+    if (rangeCard) {
+      setRange(rangeCard.dataset.range);
+      return;
+    }
+
+    const modeButton = target.closest("[data-mode]");
+    if (modeButton) {
+      const isHeaderNav = Boolean(modeButton.closest(".main-nav"));
+      const shouldScroll =
+        isHeaderNav || modeButton.dataset.scroll === "true";
+      setMode(modeButton.dataset.mode, { scroll: shouldScroll });
+      return;
+    }
+
+    const filterButton = target.closest("[data-dict-filter]");
+    if (filterButton) {
+      state.dictionary.filter = filterButton.dataset.dictFilter;
+      renderDictionary();
+      return;
+    }
+
+    const flipSurface = target.closest("[data-card-flip]");
+    if (flipSurface && !target.closest("button, a, input")) {
+      if (state.study) setStudyFlip(true);
+      return;
+    }
+
+    const actionElement = target.closest("[data-action]");
+    if (actionElement) {
+      handleAction(actionElement);
+    }
+  }
+
+  function handleInput(event) {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+
+    if (target.id === "dict-search") {
+      const selectionStart = target.selectionStart;
+      state.dictionary.query = target.value;
+      renderDictionary({ focusSearch: true, selectionStart: selectionStart ?? undefined });
+      return;
+    }
+
+    if (target.matches("[data-write-input]") && state.writing && state.writing.stage === "playing") {
+      const name = target.name === "pp" ? "pp" : "past";
+      state.writing.draft[name] = target.value;
+    }
+  }
+
+  function handleSubmit(event) {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || form.id !== "writing-form") return;
+    event.preventDefault();
+    finishWritingCheck(false);
+  }
+
+  function handleKeydown(event) {
+    if (event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!(event.target instanceof Element)) return;
+
+    if (infoDialog && infoDialog.open) return;
+    if (
+      event.target.closest(
+        'input, textarea, select, [contenteditable="true"]'
+      )
+    ) {
+      return;
+    }
+
+    const interactive = event.target.closest(
+      'button, a, [role="button"], [role="tab"], summary'
+    );
+    const activePanel = event.target.closest(".panel");
+    const panelId = activePanel ? activePanel.id : null;
+
+    if (state.mode === "cards" && panelId === "panel-cards") {
+      if (event.target.closest(".mode-tabs")) return;
+
+      if (event.key === " " || event.code === "Space") {
+        if (interactive) return;
+        if (!state.study || state.study.finished || !state.study.queue.length) return;
+        event.preventDefault();
+        setStudyFlip(!state.study.flipped);
+        return;
+      }
+
+      if (
+        !interactive &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+        state.study &&
+        !state.study.finished &&
+        state.study.queue.length &&
+        state.study.flipped
+      ) {
+        event.preventDefault();
+        if (event.key === "ArrowLeft") handleStudyRepeat();
+        else handleStudyKnow();
+        return;
+      }
+    }
+
+    if (
+      state.mode === "quiz" &&
+      panelId === "panel-quiz" &&
+      state.quiz.stage === "playing"
+    ) {
+      if (/^[1-4]$/.test(event.key) && !state.quiz.answered) {
+        const optionIndex = Number(event.key) - 1;
+        const question = currentQuizQuestion();
+        if (question && optionIndex < question.options.length) {
+          event.preventDefault();
+          answerQuiz(optionIndex);
+        }
+      }
+      return;
+    }
+
+    if (
+      state.mode === "write" &&
+      panelId === "panel-write" &&
+      state.writing.stage === "playing" &&
+      state.writing.checked
+    ) {
+      if (event.key === "Enter" && !interactive) {
+        event.preventDefault();
+        nextWriting();
+      }
+    }
+  }
+
+  function bindEvents() {
+    document.addEventListener("click", handleClick);
+    document.addEventListener("input", handleInput);
+    document.addEventListener("submit", handleSubmit);
+    document.addEventListener("keydown", handleKeydown);
+
+    const modeTabs = $(".mode-tabs");
+    if (modeTabs) {
+      modeTabs.addEventListener("keydown", (event) => {
+        const tabs = $$(".mode-tab", modeTabs);
+        const currentIndex = tabs.indexOf(document.activeElement);
+        if (currentIndex === -1) return;
+
+        let nextIndex = null;
+        if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+        if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+        if (event.key === "Home") nextIndex = 0;
+        if (event.key === "End") nextIndex = tabs.length - 1;
+
+        if (nextIndex === null) return;
+
+        event.preventDefault();
+        const nextTab = tabs[nextIndex];
+        setMode(nextTab.dataset.mode);
+        nextTab.focus();
+      });
+    }
+
+    if (infoDialog) {
+      infoDialog.addEventListener("close", () => {
+        document.body.classList.remove("modal-open");
+        hideResetConfirm();
+      });
+
+      infoDialog.addEventListener("click", (event) => {
+        if (event.target === infoDialog) closeInfoDialog();
+      });
+    }
+
+    if (speechSupported) {
+      window.speechSynthesis.addEventListener("voiceschanged", () => {
+        // Warm up the voice list on browsers that populate it asynchronously.
+        window.speechSynthesis.getVoices();
+      });
+    }
+
+    window.addEventListener("storage", (event) => {
+      if (event.key !== STORAGE_KEY) return;
+      const fresh = loadPersistedState();
+      state.known = new Set(fresh.known);
+      state.quizBest = fresh.quizBest;
+      state.writeBest = fresh.writeBest;
+      syncFlashcardFlip();
+      renderAll();
+    });
+  }
+
+  function init() {
+    renderTicker();
+    resetQuiz();
+    resetWriting();
+    startStudy("learn");
+    bindEvents();
+    renderAll();
+    if (window.location.hash === "#quiz") {
+      setMode("quiz");
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+})();

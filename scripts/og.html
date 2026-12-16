@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Manrope; src: url(../assets/fonts/manrope-cyrillic.woff2) format('woff2'); font-weight: 400 800; unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+  @font-face { font-family: Manrope; src: url(../assets/fonts/manrope-latin.woff2) format('woff2'); font-weight: 400 800; unicode-range: U+0000-00FF,U+2000-206F; }
+  @font-face { font-family: Prata; src: url(../assets/fonts/prata-cyrillic.woff2) format('woff2'); font-weight: 400; unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+  @font-face { font-family: Prata; src: url(../assets/fonts/prata-latin.woff2) format('woff2'); font-weight: 400; unicode-range: U+0000-00FF,U+2000-206F; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    position: relative;
+    padding: 40px 60px 28px;
+    color: #171b14;
+    background-color: #f3efe5;
+    background-image: radial-gradient(700px 440px at 90% 0%, rgba(223,242,102,.45), transparent 65%), radial-gradient(600px 500px at 5% 100%, rgba(255,106,61,.12), transparent 64%);
+    font-family: Manrope, sans-serif;
+    display: flex;
+    flex-direction: column;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand svg { width: 46px; height: 46px; }
+  .brand-word { font-family: Prata, serif; font-size: 42px; line-height: 1; padding-bottom: 5px; letter-spacing: -.03em; }
+  .main { position: relative; display: grid; grid-template-columns: 1.12fr .88fr; gap: 34px; align-items: center; flex: 1; padding-top: 0; }
+  .eyebrow { display: flex; align-items: center; gap: 10px; color: #5f6658; font-size: 12px; font-weight: 800; letter-spacing: .15em; text-transform: uppercase; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #ff6a3d; box-shadow: 0 0 0 5px rgba(255,106,61,.14); }
+  h1 { font-family: Prata, serif; font-weight: 400; font-size: 84px; line-height: 1.01; letter-spacing: -.052em; margin-top: 19px; }
+  .hl { background-image: linear-gradient(transparent 63%, #dff266 63%, #dff266 94%, transparent 94%); }
+  p { color: #5f6658; font-size: 19px; line-height: 1.5; margin-top: 19px; max-width: 610px; }
+  .meta { display: flex; gap: 26px; margin-top: 23px; color: #171b14; font-size: 12px; font-weight: 800; }
+  .meta span { display: flex; align-items: center; gap: 7px; }
+  .meta i { display: block; width: 6px; height: 6px; background: #ff6a3d; border-radius: 50%; }
+  .stage { position: relative; height: 428px; display: flex; align-items: center; justify-content: center; }
+  .lime { position: absolute; width: 280px; height: 340px; right: 28px; top: 10px; background: #dff266; border-radius: 32px; transform: rotate(9deg); box-shadow: 0 24px 40px -28px rgba(23,27,20,.5); }
+  .lime b { position: absolute; left: 28px; top: 20px; font-family: Prata, serif; font-size: 92px; font-weight: 400; line-height: .8; }
+  .orange { position: absolute; width: 164px; height: 182px; left: 8px; bottom: 20px; background: #ff6a3d; border-radius: 26px; transform: rotate(-10deg); }
+  .orange b { position: absolute; left: 22px; top: 24px; font-family: Prata, serif; font-size: 62px; font-weight: 400; line-height: .9; }
+  .card { position: relative; z-index: 2; width: 354px; padding: 24px 24px 20px; color: #fbf9f3; background: #171b14; border-radius: 30px; box-shadow: 0 34px 60px -28px rgba(23,27,20,.8); transform: rotate(-3deg) scale(.94); }
+  .card-top { display: flex; align-items: center; gap: 9px; }
+  .num { padding: 6px 9px; color: #dff266; border: 1px solid rgba(223,242,102,.28); border-radius: 99px; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+  .kicker { color: rgba(251,249,243,.48); font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+  .word { font-family: Prata, serif; font-size: 108px; line-height: .88; letter-spacing: -.06em; margin-top: 28px; }
+  .tr { color: rgba(251,249,243,.55); font-size: 16px; margin-top: 8px; }
+  .forms { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; border-top: 1px solid rgba(251,249,243,.16); margin-top: 24px; padding-top: 17px; }
+  .forms small { display: block; color: rgba(251,249,243,.45); font-size: 9px; font-weight: 800; letter-spacing: .11em; text-transform: uppercase; }
+  .forms strong { display: block; font-family: Prata, serif; font-weight: 400; font-size: 30px; line-height: 1.1; margin-top: 7px; }
+  .forms em { display: block; font-style: normal; color: rgba(251,249,243,.45); font-size: 11px; margin-top: 4px; }
+  .pill { display: inline-flex; margin-top: 19px; padding: 7px 12px; color: #dff266; border: 1px solid rgba(223,242,102,.28); border-radius: 99px; font-size: 13px; font-weight: 700; }
+  .footer { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 1px solid rgba(23,27,20,.15); color: #5f6658; font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+  .footer strong { color: #171b14; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#171b14"/><path d="M10 8h13M10 8v17M10 16h9" fill="none" stroke="#dff266" stroke-width="3.2" stroke-linecap="round"/><circle cx="24.5" cy="22.5" r="2" fill="#ff6a3d"/></svg>
+    <span class="brand-word">forma</span>
+  </div>
+  <div class="main">
+    <div>
+      <div class="eyebrow"><span class="dot"></span>English · Irregular verbs</div>
+      <h1>Учите формы,<br><span class="hl">а не списки.</span></h1>
+      <p>88 неправильных глаголов. Карточки, тест, письмо и словарь — чтобы формы остались в памяти.</p>
+      <div class="meta"><span><i></i>88 глаголов</span><span><i></i>3 формы</span><span><i></i>4 режима</span></div>
+    </div>
+    <div class="stage">
+      <div class="lime" aria-hidden="true"><b>3</b></div>
+      <div class="orange" aria-hidden="true"></div>
+      <div class="card">
+        <div class="card-top"><span class="num">№ 129</span><span class="kicker">INFINITIVE</span></div>
+        <div class="word">write</div>
+        <div class="tr">[rait]</div>
+        <div class="forms">
+          <div><small>Past Simple</small><strong>wrote</strong><em>[rout]</em></div>
+          <div><small>Participle II</small><strong>written</strong><em>['ritn]</em></div>
+        </div>
+        <span class="pill">писать</span>
+      </div>
+    </div>
+  </div>
+  <div class="footer"><span><strong>FORMA</strong> · неправильные глаголы без зубрёжки</span><span>карточки · тест · письмо · словарь</span></div>
+</body>
+</html>
