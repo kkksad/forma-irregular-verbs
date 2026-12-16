@@ -335,12 +335,10 @@
   }
 
   function focusAfterRender(selector) {
-    window.requestAnimationFrame(() => {
-      const element = typeof selector === "string" ? $(selector) : selector;
-      if (element && typeof element.focus === "function") {
-        element.focus({ preventScroll: true });
-      }
-    });
+    const element = typeof selector === "string" ? $(selector) : selector;
+    if (element && typeof element.focus === "function") {
+      element.focus({ preventScroll: true });
+    }
   }
 
   function scrollToWorkspace() {
@@ -1926,17 +1924,14 @@
     if (options.focusSearch) {
       const input = $("#dict-search");
       if (input) {
-        focusAfterRender(input);
+        input.focus({ preventScroll: true });
         if (typeof options.selectionStart === "number") {
           const position = Math.min(options.selectionStart, input.value.length);
-          window.requestAnimationFrame(() => {
-            input.focus({ preventScroll: true });
-            try {
-              input.setSelectionRange(position, position);
-            } catch (error) {
-              // Some input types do not support selection ranges.
-            }
-          });
+          try {
+            input.setSelectionRange(position, position);
+          } catch (error) {
+            // Some input types do not support selection ranges.
+          }
         }
       }
     } else if (options.focusResults) {
