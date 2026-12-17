@@ -237,12 +237,12 @@ test("writing validation, Russian-only prompt, normalization and reveal", async 
   expect(errors).toEqual([]);
 });
 
-test("endless writing keeps going past ten, stores the best streak and offers a summary", async ({ page }) => {
+test("endless writing chain goes past ten, stores the record and offers a summary", async ({ page }) => {
   const errors = collectErrors(page);
   await startEndlessWriting(page);
 
   await expect(page.locator("#panel-write .quiz-progress")).toHaveCount(0);
-  await expect(page.locator("#panel-write .quiz-kicker")).toContainText("Бесконечный");
+  await expect(page.locator("#panel-write .quiz-kicker")).toContainText("Бесконечная цепочка");
 
   for (let index = 0; index < 11; index += 1) {
     const verb = await verbFromPrompt(page);
@@ -257,8 +257,8 @@ test("endless writing keeps going past ten, stores the best streak and offers a 
     }
   }
 
-  await expect(page.locator("#panel-write .endless-stats")).toContainText("Серия: 11");
-  await expect(page.locator("#panel-write .endless-stats")).toContainText("Верно: 11 / 11");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Цепочка: 11");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Рекорд: 11");
   await page.locator('#panel-write [data-action="write-stop"]').click();
   await expect(page.locator("#writing-endless-result-title")).toHaveText("Сильная сессия.");
   await expect(page.locator("#panel-write .result-score strong")).toHaveText("11");
@@ -267,11 +267,11 @@ test("endless writing keeps going past ten, stores the best streak and offers a 
   expect(stored.writeStreakBest.part1).toBe(11);
   await page.reload({ waitUntil: "networkidle" });
   await expect(page.locator("#panel-write .practice-start")).toBeVisible();
-  await expect(page.locator("#panel-write .endless-best")).toContainText("Лучшая серия: 11");
+  await expect(page.locator("#panel-write .endless-best")).toContainText("Рекорд цепочки: 11");
   expect(errors).toEqual([]);
 });
 
-test("endless writing shows a live error list and a final list of mistakes", async ({ page }) => {
+test("endless writing chain returns to the first word after a mistake and keeps the record", async ({ page }) => {
   const errors = collectErrors(page);
   await startEndlessWriting(page);
 
@@ -284,8 +284,10 @@ test("endless writing shows a live error list and a final list of mistakes", asy
   const failedVerb = await verbFromPrompt(page);
   await page.locator('[data-action="write-reveal"]').click();
   await expect(page.locator("#panel-write .writing-feedback")).toContainText("Правильный ответ");
-  await expect(page.locator("#panel-write .endless-stats")).toContainText("Серия: 0");
-  await expect(page.locator("#panel-write .endless-stats")).toContainText("Верно: 1 / 2");
+  await expect(page.locator("#panel-write .writing-chain-note")).toContainText("Цепочка прервана");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Цепочка: 0");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Рекорд: 1");
+  await expect(page.locator('#panel-write [data-action="write-next"]')).toContainText("С первого слова");
 
   const liveErrors = page.locator("#panel-write .writing-errors");
   await expect(liveErrors).toBeVisible();
@@ -296,8 +298,19 @@ test("endless writing shows a live error list and a final list of mistakes", asy
   const axeResults = await new AxeBuilder({ page }).analyze();
   expect(axeResults.violations.map((violation) => violation.id)).toEqual([]);
 
+  await page.locator('[data-action="write-next"]').click();
+  await expect(page.locator("#panel-write .writing-prompt-word")).toHaveText(firstVerb.translation);
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Цепочка: 0");
+
+  const restartedVerb = await verbFromPrompt(page);
+  await fillWritingForms(page, restartedVerb);
+  await page.locator("#write-check").click();
+  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Все три формы верны");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Цепочка: 1");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Рекорд: 1");
+
   await page.locator('#panel-write [data-action="write-stop"]').click();
-  await expect(page.locator("#writing-endless-result-title")).toHaveText("Есть над чем поработать.");
+  await expect(page.locator("#writing-endless-result-title")).toHaveText("Сессия завершена.");
   await expect(page.locator("#panel-write .result-wrong")).toContainText("Список ошибок");
   await expect(page.locator("#panel-write .result-wrong")).toContainText(failedVerb.inf);
 

@@ -71,7 +71,7 @@
     },
     write: {
       label: "Письмо",
-      hint: "Русское слово → впишите три формы. 10 слов или бесконечный режим.",
+      hint: "Русское слово → впишите три формы. Тест из 10 или бесконечная цепочка.",
     },
     dictionary: {
       label: "Словарь",
@@ -2117,11 +2117,11 @@
         <div class="practice-copy">
           <p class="eyebrow">Письмо · тренировка</p>
           <h3>Напишите три формы по русскому слову.</h3>
-          <p class="practice-lead">Вы увидите только русское слово. Впишите Infinitive, Past Simple и Participle II — регистр и лишние пробелы не важны. Можно тренироваться бесконечно или пройти тест из 10 глаголов.</p>
+          <p class="practice-lead">Вы увидите только русское слово. Впишите Infinitive, Past Simple и Participle II — регистр и лишние пробелы не важны. Пройдите тест из 10 глаголов или бесконечную цепочку: ошибка возвращает к первому слову.</p>
           <div class="practice-chips">
             <span class="practice-chip">${icon("spark")} ${escapeHtml(range.label)}</span>
             <span class="practice-chip">${icon("spark")} 3 формы</span>
-            <span class="practice-chip">${icon("spark")} ∞ без конца</span>
+            <span class="practice-chip">${icon("spark")} ошибка → с начала</span>
           </div>
           <div class="writing-bests">
             <div class="practice-best ${hasBest ? "" : "is-empty"}">
@@ -2132,8 +2132,8 @@
               ${icon("repeat")}
               <span>${
                 hasStreakBest
-                  ? `Лучшая серия: <strong>${streakBest}</strong>`
-                  : "Лучшая серия: пока без рекорда"
+                  ? `Рекорд цепочки: <strong>${streakBest}</strong>`
+                  : "Рекорд цепочки: пока без рекорда"
               }</span>
             </div>
           </div>
@@ -2147,7 +2147,7 @@
               10 глаголов
             </button>
           </div>
-          <p class="practice-note">Бесконечно — без лимита; тест — 10 глаголов.</p>
+          <p class="practice-note">Бесконечно — без лимита; ошибка возвращает к первому слову.</p>
         </div>
         <div class="practice-visual" data-kind="write" aria-hidden="true">
           <div>
@@ -2172,11 +2172,19 @@
     const total = writing.queue.length;
     const number = isEndless ? writing.total + 1 : writing.index + 1;
     const checked = writing.checked;
+    const record = Math.max(
+      writing.bestStreak,
+      state.writeStreakBest[state.range] || 0
+    );
+    const allCorrect = writing.infOk && writing.pastOk && writing.ppOk;
+    const chainBroken = isEndless && checked && !allCorrect;
     const progress = isEndless
       ? 0
       : Math.round(((writing.index + (checked ? 1 : 0)) / total) * 100);
     const nextLabel = isEndless
-      ? "Следующее слово"
+      ? chainBroken
+        ? "С первого слова"
+        : "Следующее слово"
       : number >= total
         ? "Показать результат"
         : "Следующее слово";
@@ -2201,7 +2209,6 @@
         )}</span>`
       : `<span class="field-mark"></span>`;
 
-    const allCorrect = writing.infOk && writing.pastOk && writing.ppOk;
     const feedback = checked
       ? `
         <div class="feedback writing-feedback ${allCorrect ? "is-correct" : "is-wrong"}" role="status">
@@ -2215,6 +2222,11 @@
                   )}`
             }</p>
             <p class="feedback-detail">${escapeHtml(verbLine(verb))}</p>
+            ${
+              chainBroken
+                ? '<p class="writing-chain-note">Цепочка прервана — следующее слово будет первым.</p>'
+                : ""
+            }
           </div>
         </div>
       `
@@ -2271,15 +2283,15 @@
         <div class="quiz-top">
           <div>
             <span class="quiz-kicker">${
-              isEndless ? "Бесконечный режим" : "Письменная практика"
+              isEndless ? "Бесконечная цепочка" : "Письменная практика"
             }</span>
             <h3>Напишите три формы</h3>
           </div>
           ${
             isEndless
-              ? `<div class="endless-stats" aria-label="Статистика бесконечной тренировки" aria-live="polite">
-                  <span class="quiz-counter">Серия: ${writing.streak}</span>
-                  <span class="quiz-counter">Верно: ${writing.correct} / ${writing.total}</span>
+              ? `<div class="endless-stats" aria-label="Статистика бесконечной цепочки" aria-live="polite">
+                  <span class="quiz-counter">Цепочка: ${writing.streak}</span>
+                  <span class="quiz-counter">Рекорд: ${record}</span>
                 </div>`
               : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
           }
@@ -2474,13 +2486,13 @@
         <div class="result-head">
           <div class="result-score" aria-hidden="true">
             <strong>${bestStreak}</strong>
-            <span>серия</span>
+            <span>цепочка</span>
           </div>
           <div class="result-copy">
             <p class="eyebrow">Бесконечный режим письма · итог</p>
             <h3 id="writing-endless-result-title" tabindex="-1">${escapeHtml(title)}</h3>
             <p>${escapeHtml(
-              `Верно ${score} из ${total} (${accuracy}%). Лучшая серия в этой сессии — ${bestStreak}.`
+              `Верно ${score} из ${total} (${accuracy}%). Лучшая цепочка в этой сессии — ${bestStreak}.`
             )}</p>
             <div class="result-best">
               ${icon("check-circle")}
@@ -2603,19 +2615,8 @@
     if (writing.stage !== "playing" || !writing.checked) return;
 
     if (writing.endless) {
-      const previousVerb = currentWritingVerb();
-      if (writing.index + 1 >= writing.queue.length) {
-        const nextQueue = shuffle(getRangeVerbs(state.range)).map(
-          (verb) => verb.number
-        );
-        if (
-          nextQueue.length > 1 &&
-          previousVerb &&
-          nextQueue[0] === previousVerb.number
-        ) {
-          nextQueue.push(nextQueue.shift());
-        }
-        writing.queue = nextQueue;
+      const allCorrect = writing.infOk && writing.pastOk && writing.ppOk;
+      if (!allCorrect || writing.index + 1 >= writing.queue.length) {
         writing.index = 0;
       } else {
         writing.index += 1;

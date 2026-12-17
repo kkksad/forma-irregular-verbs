@@ -5696,3 +5696,11 @@ body[data-trainer="past"] .header-actions {
 .writing-errors .result-wrong-list {
   margin-top: 10px;
 }
+
+.writing-chain-note {
+  margin-top: 5px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
