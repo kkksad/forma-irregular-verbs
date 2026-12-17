@@ -19,6 +19,7 @@ async function seedStorage(page, overrides) {
     known: [],
     quizBest: {},
     tripleBest: {},
+    tripleStreakBest: {},
     writeBest: {},
     ...overrides,
   };
@@ -228,6 +229,7 @@ test("info dialog is centered and reset progress clears all local state", async 
     known: [1, 2, 3],
     quizBest: { part1: 8 },
     tripleBest: { part1: 7 },
+    tripleStreakBest: { part1: 4 },
     writeBest: { part1: 9 },
   });
 
@@ -250,6 +252,7 @@ test("info dialog is centered and reset progress clears all local state", async 
   expect(stored.known).toEqual([]);
   expect(stored.quizBest).toEqual({});
   expect(stored.tripleBest).toEqual({});
+  expect(stored.tripleStreakBest).toEqual({});
   expect(stored.writeBest).toEqual({});
   expect(errors).toEqual([]);
 });

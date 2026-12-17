@@ -67,7 +67,7 @@
     },
     triples: {
       label: "3 формы",
-      hint: "Показываем русское слово — выберите три правильные формы из шести.",
+      hint: "Русское слово → выберите три формы. Тест из 10 вопросов или бесконечный режим.",
     },
     write: {
       label: "Письмо",
@@ -101,6 +101,18 @@
     return result;
   }
 
+  function sanitizeStreaks(value) {
+    if (!value || typeof value !== "object") return {};
+    const result = {};
+    for (const key of RANGE_KEYS) {
+      const score = value[key];
+      if (typeof score === "number" && Number.isFinite(score)) {
+        result[key] = Math.min(9999, Math.max(0, Math.round(score)));
+      }
+    }
+    return result;
+  }
+
   function loadPersistedState() {
     const fallback = {
       range: "part1",
@@ -108,6 +120,7 @@
       known: [],
       quizBest: {},
       tripleBest: {},
+      tripleStreakBest: {},
       writeBest: {},
     };
 
@@ -126,6 +139,7 @@
         known,
         quizBest: sanitizeBests(parsed.quizBest),
         tripleBest: sanitizeBests(parsed.tripleBest),
+        tripleStreakBest: sanitizeStreaks(parsed.tripleStreakBest),
         writeBest: sanitizeBests(parsed.writeBest),
       };
     } catch (error) {
@@ -141,6 +155,7 @@
     known: new Set(persisted.known),
     quizBest: persisted.quizBest,
     tripleBest: persisted.tripleBest,
+    tripleStreakBest: persisted.tripleStreakBest,
     writeBest: persisted.writeBest,
     study: null,
     quiz: null,
@@ -162,6 +177,7 @@
           known: [...state.known].sort((a, b) => a - b),
           quizBest: state.quizBest,
           tripleBest: state.tripleBest,
+          tripleStreakBest: state.tripleStreakBest,
           writeBest: state.writeBest,
         })
       );
@@ -1404,13 +1420,17 @@
   function resetTriples() {
     state.triples = {
       stage: "start",
+      endless: false,
       questions: [],
       index: 0,
       correct: 0,
+      total: 0,
       wrong: [],
       selected: [],
       checked: false,
       currentCorrect: false,
+      streak: 0,
+      bestStreak: 0,
     };
   }
 
@@ -1481,24 +1501,37 @@
     };
   }
 
-  function startTriplesRound() {
+  function buildTripleDeck(pool) {
+    return shuffle(pool).map((verb) => buildTripleQuestion(verb, pool));
+  }
+
+  function startTriplesRound(endless = false) {
     const pool = getRangeVerbs(state.range);
-    const picked = sample(pool, TRIPLE_LENGTH);
-    const questions = picked.map((verb) => buildTripleQuestion(verb, pool));
+    const questions = endless
+      ? buildTripleDeck(pool)
+      : sample(pool, TRIPLE_LENGTH).map((verb) => buildTripleQuestion(verb, pool));
 
     state.triples = {
       stage: "playing",
+      endless: Boolean(endless),
       questions,
       index: 0,
       correct: 0,
+      total: 0,
       wrong: [],
       selected: [],
       checked: false,
       currentCorrect: false,
+      streak: 0,
+      bestStreak: 0,
     };
 
     renderTriples({ focusOption: true });
-    announce(`Тренажёр «3 формы» начат. ${questions.length} вопросов.`);
+    announce(
+      endless
+        ? "Бесконечный тренажёр «3 формы» начат."
+        : `Тренажёр «3 формы» начат. ${questions.length} вопросов.`
+    );
   }
 
   function toggleTripleOption(optionIndex) {
@@ -1536,11 +1569,22 @@
 
     triples.checked = true;
     triples.currentCorrect = isCorrect;
+    triples.total += 1;
 
     if (isCorrect) {
       triples.correct += 1;
+      if (triples.endless) {
+        triples.streak += 1;
+        triples.bestStreak = Math.max(triples.bestStreak, triples.streak);
+        const previousBest = state.tripleStreakBest[state.range];
+        if (typeof previousBest !== "number" || triples.streak > previousBest) {
+          state.tripleStreakBest[state.range] = triples.streak;
+          persistState();
+        }
+      }
     } else {
       triples.wrong.push(question.verbNumber);
+      if (triples.endless) triples.streak = 0;
     }
 
     const verb = getVerb(question.verbNumber);
@@ -1555,6 +1599,30 @@
   function nextTriple() {
     const triples = state.triples;
     if (!triples || triples.stage !== "playing" || !triples.checked) return;
+
+    if (triples.endless) {
+      const previousQuestion = currentTripleQuestion();
+      if (triples.index + 1 >= triples.questions.length) {
+        const nextDeck = buildTripleDeck(getRangeVerbs(state.range));
+        if (
+          nextDeck.length > 1 &&
+          previousQuestion &&
+          nextDeck[0].verbNumber === previousQuestion.verbNumber
+        ) {
+          nextDeck.push(nextDeck.shift());
+        }
+        triples.questions = nextDeck;
+        triples.index = 0;
+      } else {
+        triples.index += 1;
+      }
+
+      triples.checked = false;
+      triples.currentCorrect = false;
+      triples.selected = [];
+      renderTriples({ focusOption: true });
+      return;
+    }
 
     if (triples.index + 1 < triples.questions.length) {
       triples.index += 1;
@@ -1574,13 +1642,25 @@
     renderTriples({ focusHeading: true });
   }
 
+  function stopEndlessTriples() {
+    const triples = state.triples;
+    if (!triples || triples.stage !== "playing" || !triples.endless) return;
+    triples.stage = "result";
+    renderTriples({ focusResult: true });
+    announce(
+      `Бесконечная сессия завершена. Верно ${triples.correct} из ${triples.total}.`
+    );
+  }
+
   function renderTriples(options = {}) {
     const panel = $("#panel-triples");
     if (!panel) return;
 
     if (state.triples.stage === "start") {
       panel.innerHTML = triplesStartHTML();
-      if (options.focusStart) focusAfterRender('[data-action="triple-start"]');
+      if (options.focusStart) {
+        focusAfterRender('[data-action="triple-start-endless"]');
+      }
       return;
     }
 
@@ -1597,6 +1677,14 @@
       return;
     }
 
+    if (state.triples.endless) {
+      panel.innerHTML = triplesEndlessResultHTML();
+      if (options.focusHeading || options.focusResult) {
+        focusAfterRender("#triple-endless-result-title");
+      }
+      return;
+    }
+
     panel.innerHTML = triplesResultHTML();
     if (options.focusHeading) focusAfterRender("#triple-result-title");
   }
@@ -1605,39 +1693,55 @@
     const meta = RANGE_META[state.range];
     const best = state.tripleBest[state.range];
     const hasBest = typeof best === "number";
+    const streakBest = state.tripleStreakBest[state.range];
+    const hasStreakBest = typeof streakBest === "number" && streakBest > 0;
 
     return `
       <div class="practice-start">
         <div class="practice-copy">
-          <p class="eyebrow">3 формы · ${TRIPLE_LENGTH} вопросов</p>
+          <p class="eyebrow">3 формы · тренировка</p>
           <h3>Соберите три формы по русскому слову.</h3>
-          <p class="practice-lead">В каждом вопросе — русский перевод и шесть карточек с формами. Выберите Infinitive, Past Simple и Participle II: ровно три правильных варианта. Диапазон: ${escapeHtml(
+          <p class="practice-lead">В каждом вопросе — русское слово и шесть карточек. Выберите Infinitive, Past Simple и Participle II: ровно три правильные формы. Можно тренироваться бесконечно или пройти тест из 10 вопросов. Диапазон: ${escapeHtml(
             meta.label
           )}.</p>
           <div class="practice-chips">
             <span class="practice-chip">${icon("spark")} Русское слово</span>
             <span class="practice-chip">${icon("spark")} 3 из 6</span>
-            <span class="practice-chip">${icon("spark")} 6 вариантов</span>
+            <span class="practice-chip">${icon("spark")} ∞ без конца</span>
           </div>
-          <div class="practice-best ${hasBest ? "" : "is-empty"}">
-            ${icon(hasBest ? "check-circle" : "spark")}
-            <span>${
-              hasBest
-                ? `Лучший результат: <strong>${best} / ${TRIPLE_LENGTH}</strong>`
-                : "Первый заход — пока без рекорда"
-            }</span>
+          <div class="triple-bests">
+            <div class="practice-best ${hasBest ? "" : "is-empty"}">
+              ${icon(hasBest ? "check-circle" : "spark")}
+              <span>${
+                hasBest
+                  ? `Лучший результат: <strong>${best} / ${TRIPLE_LENGTH}</strong>`
+                  : "Первый заход — пока без рекорда"
+              }</span>
+            </div>
+            <div class="endless-best ${hasStreakBest ? "" : "is-empty"}">
+              ${icon("repeat")}
+              <span>${
+                hasStreakBest
+                  ? `Лучшая серия: <strong>${streakBest}</strong>`
+                  : "Лучшая серия: пока без рекорда"
+              }</span>
+            </div>
           </div>
           <div class="practice-actions">
-            <button type="button" class="btn btn-primary btn-large" data-action="triple-start">
-              Начать
+            <button type="button" class="btn btn-primary btn-large" data-action="triple-start-endless">
+              <span class="btn-infinity" aria-hidden="true">∞</span>
+              Бесконечно
               ${icon("arrow-right")}
             </button>
-            <span class="practice-note">${TRIPLE_LENGTH} вопросов · примерно 3 минуты</span>
+            <button type="button" class="btn btn-secondary btn-large" data-action="triple-start">
+              10 вопросов
+            </button>
           </div>
+          <p class="practice-note triple-mode-note">Бесконечно — без лимита; тест — 10 вопросов.</p>
         </div>
         <div class="practice-visual" data-kind="quiz" aria-hidden="true">
           <div>
-            <span class="visual-kicker">Раунд</span>
+            <span class="visual-kicker">Тренировка</span>
             <strong class="visual-number">3</strong>
             <span class="visual-caption">формы<br>из шести вариантов</span>
           </div>
@@ -1655,12 +1759,19 @@
     const triples = state.triples;
     const question = currentTripleQuestion();
     const verb = getVerb(question.verbNumber);
+    const isEndless = triples.endless;
     const total = triples.questions.length;
-    const number = triples.index + 1;
+    const number = isEndless ? triples.total + 1 : triples.index + 1;
     const checked = triples.checked;
     const selected = triples.selected;
-    const nextLabel = number >= total ? "Показать результат" : "Следующий вопрос";
-    const progress = Math.round(((triples.index + (checked ? 1 : 0)) / total) * 100);
+    const nextLabel = isEndless
+      ? "Следующий вопрос"
+      : number >= total
+        ? "Показать результат"
+        : "Следующий вопрос";
+    const progress = isEndless
+      ? 0
+      : Math.round(((triples.index + (checked ? 1 : 0)) / total) * 100);
 
     const optionsHTML = question.options
       .map((option, index) => {
@@ -1717,18 +1828,37 @@
       : "";
 
     const actions = checked
-      ? `
-        <div class="quiz-actions">
-          <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
-          <button type="button" class="btn btn-primary" data-action="triple-next">
-            ${nextLabel}
-            ${icon("arrow-right")}
-          </button>
-        </div>
-      `
+      ? isEndless
+        ? `
+          <div class="quiz-actions">
+            <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
+            <div class="quiz-action-group">
+              <button type="button" class="btn btn-secondary" data-action="triple-stop">
+                Завершить
+              </button>
+              <button type="button" class="btn btn-primary" data-action="triple-next">
+                ${nextLabel}
+                ${icon("arrow-right")}
+              </button>
+            </div>
+          </div>
+        `
+        : `
+          <div class="quiz-actions">
+            <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
+            <button type="button" class="btn btn-primary" data-action="triple-next">
+              ${nextLabel}
+              ${icon("arrow-right")}
+            </button>
+          </div>
+        `
       : `
         <div class="quiz-actions">
-          <p class="quiz-shortcut-note">Выберите ровно три варианта</p>
+          <p class="quiz-shortcut-note">${
+            isEndless
+              ? "Бесконечный режим: выберите ровно три варианта"
+              : "Выберите ровно три варианта"
+          }</p>
           <button type="button" class="btn btn-primary" data-action="triple-check" ${
             selected.length === 3 ? "" : "disabled"
           }>
@@ -1742,12 +1872,25 @@
       <div class="quiz-shell">
         <div class="quiz-top">
           <div>
-            <span class="quiz-kicker">3 формы · № ${verb.number}</span>
+            <span class="quiz-kicker">${
+              isEndless ? "Бесконечный режим" : "3 формы"
+            } · № ${verb.number}</span>
             <h3>Выберите три правильные формы</h3>
           </div>
-          <span class="quiz-counter">Вопрос ${number} из ${total}</span>
+          ${
+            isEndless
+              ? `<div class="endless-stats" aria-label="Статистика бесконечной тренировки" aria-live="polite">
+                  <span class="quiz-counter">Серия: ${triples.streak}</span>
+                  <span class="quiz-counter">Верно: ${triples.correct} / ${triples.total}</span>
+                </div>`
+              : `<span class="quiz-counter">Вопрос ${number} из ${total}</span>`
+          }
         </div>
-        <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+        ${
+          isEndless
+            ? '<div class="endless-divider" aria-hidden="true"></div>'
+            : `<div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>`
+        }
         <div class="quiz-prompt triple-prompt">
           <p class="triple-prompt-label">Русское слово</p>
           <div class="triple-prompt-word">${escapeHtml(verb.translation)}</div>
@@ -1825,6 +1968,65 @@
           <button type="button" class="btn btn-primary btn-large" data-action="triple-start">
             Пройти ещё раз
             ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-action="triple-start-endless">
+            <span class="btn-infinity" aria-hidden="true">∞</span>
+            Бесконечно
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
+            К карточкам
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function triplesEndlessResultHTML() {
+    const triples = state.triples;
+    const total = triples.total;
+    const score = triples.correct;
+    const accuracy = total ? Math.round((score / total) * 100) : 0;
+    const bestStreak = triples.bestStreak;
+    const rangeBest = state.tripleStreakBest[state.range] || 0;
+    const wrongNumbers = [...new Set(triples.wrong)];
+    const title =
+      accuracy >= 80
+        ? "Сильная сессия."
+        : accuracy >= 60
+          ? "Сессия завершена."
+          : "Есть над чем поработать.";
+
+    return `
+      <section class="result-shell" aria-labelledby="triple-endless-result-title">
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${bestStreak}</strong>
+            <span>серия</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Бесконечный режим · итог</p>
+            <h3 id="triple-endless-result-title" tabindex="-1">${escapeHtml(title)}</h3>
+            <p>${escapeHtml(
+              `Верно ${score} из ${total} (${accuracy}%). Лучшая серия в этой сессии — ${bestStreak}.`
+            )}</p>
+            <div class="result-best">
+              ${icon("check-circle")}
+              <span>Рекорд диапазона: ${rangeBest}</span>
+            </div>
+          </div>
+        </div>
+        <div class="result-wrong">
+          <h4>Разобрать ошибки</h4>
+          <p class="result-wrong-note">Эти глаголы стоит повторить в карточках.</p>
+          ${wrongListHTML(wrongNumbers)}
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-large" data-action="triple-start-endless">
+            Ещё бесконечно
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-action="triple-start">
+            10 вопросов
           </button>
           <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
             К карточкам
@@ -2439,6 +2641,7 @@
     state.known.clear();
     state.quizBest = {};
     state.tripleBest = {};
+    state.tripleStreakBest = {};
     state.writeBest = {};
     state.dictionary.query = "";
     state.dictionary.filter = "all";
@@ -2514,6 +2717,11 @@
       return;
     }
 
+    if (action === "triple-start-endless") {
+      startTriplesRound(true);
+      return;
+    }
+
     if (action === "triple-toggle") {
       toggleTripleOption(Number(element.dataset.option));
       return;
@@ -2526,6 +2734,11 @@
 
     if (action === "triple-next") {
       nextTriple();
+      return;
+    }
+
+    if (action === "triple-stop") {
+      stopEndlessTriples();
       return;
     }
 
@@ -2783,6 +2996,7 @@
       state.known = new Set(fresh.known);
       state.quizBest = fresh.quizBest;
       state.tripleBest = fresh.tripleBest;
+      state.tripleStreakBest = fresh.tripleStreakBest;
       state.writeBest = fresh.writeBest;
       syncFlashcardFlip();
       renderAll();
