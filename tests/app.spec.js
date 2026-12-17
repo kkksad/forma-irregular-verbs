@@ -362,22 +362,28 @@ test("endless writing chain returns to the first word after a mistake and keeps 
   expect(errors).toEqual([]);
 });
 
-test("errors mode runs all 88 verbs once and stores the diagnostic errors", async ({ page }) => {
+test("errors mode runs the selected 40-verb block once and stores its diagnostic errors", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/", { waitUntil: "networkidle" });
   await page.locator("#tab-errors").click();
   await expect(page.locator("#panel-errors h3").first()).toHaveText(
     "Сначала прогон, потом цепочка ошибок."
   );
+  await expect(page.locator("#panel-errors .practice-chip").first()).toContainText(
+    "Часть 1 · 1–40"
+  );
+  await expect(
+    page.locator('#panel-errors [data-action="errors-start-diagnostic"]')
+  ).toHaveText("Прогнать все 40");
   await expect(
     page.locator('#panel-errors .error-format-button[aria-pressed="true"]')
   ).toHaveText("Письмо");
 
   await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
-  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 88");
+  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 40");
 
   let correctVerb = null;
-  for (let index = 0; index < 88; index += 1) {
+  for (let index = 0; index < 40; index += 1) {
     if (index === 0) {
       const verb = await verbFromPrompt(page, "#panel-errors");
       expect(verb).not.toBeNull();
@@ -399,17 +405,17 @@ test("errors mode runs all 88 verbs once and stores the diagnostic errors", asyn
   await expect(page.locator("#errors-diagnostic-result-title")).toHaveText("Прогон завершён.");
   await expect(
     page.locator('#panel-errors [data-action="errors-start-chain"]')
-  ).toContainText("Цепочка ошибок (87)");
+  ).toContainText("Цепочка ошибок (39)");
 
   const stored = await page.evaluate(
     (key) => JSON.parse(localStorage.getItem(key)),
     STORAGE_KEY
   );
-  expect(stored.errorData.all.ran).toBe(true);
-  expect(stored.errorData.all.numbers).toHaveLength(87);
-  expect(stored.errorData.all.numbers).not.toContain(correctVerb.number);
-  expect(stored.errorData.all.best).toBe(0);
-  expect(stored.errorData.all.streaks).toEqual({});
+  expect(stored.errorData.part1.ran).toBe(true);
+  expect(stored.errorData.part1.numbers).toHaveLength(39);
+  expect(stored.errorData.part1.numbers).not.toContain(correctVerb.number);
+  expect(stored.errorData.part1.best).toBe(0);
+  expect(stored.errorData.part1.streaks).toEqual({});
   expect(errors).toEqual([]);
 });
 
@@ -419,7 +425,7 @@ test("errors chain in 3-forms format restarts on a mistake and removes a word af
   await seedStorage(page, {
     mode: "errors",
     errorData: {
-      all: { ran: true, numbers: [3], best: 0, streaks: {} },
+      part1: { ran: true, numbers: [3], best: 0, streaks: {} },
     },
     errorFormat: "write",
   });
@@ -433,7 +439,7 @@ test("errors chain in 3-forms format restarts on a mistake and removes a word af
 
   await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
   await expect(page.locator("#panel-errors .triple-option")).toHaveCount(6);
-  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 88");
+  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 40");
   await page.locator('#panel-errors [data-action="errors-back"]').click();
   await expect(
     page.locator('#panel-errors [data-action="errors-start-chain"]')
@@ -472,9 +478,9 @@ test("errors chain in 3-forms format restarts on a mistake and removes a word af
     (key) => JSON.parse(localStorage.getItem(key)),
     STORAGE_KEY
   );
-  expect(stored.errorData.all.numbers).toEqual([]);
-  expect(stored.errorData.all.best).toBe(10);
-  expect(stored.errorData.all.streaks).toEqual({});
+  expect(stored.errorData.part1.numbers).toEqual([]);
+  expect(stored.errorData.part1.best).toBe(10);
+  expect(stored.errorData.part1.streaks).toEqual({});
   expect(stored.errorFormat).toBe("triples");
 
   await page.reload({ waitUntil: "networkidle" });
@@ -489,6 +495,47 @@ test("errors chain in 3-forms format restarts on a mistake and removes a word af
     "Рекорд цепочки: 10"
   );
   expect(errors).toEqual([]);
+});
+
+test("errors pass and chain follow the selected range", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await seedStorage(page, {
+    mode: "errors",
+    errorData: {
+      part1: { ran: true, numbers: [3, 17], best: 2, streaks: {} },
+      part2: { ran: true, numbers: [81], best: 0, streaks: {} },
+    },
+  });
+  await expect(page.locator("#panel-errors .practice-chip").first()).toContainText(
+    "Часть 1 · 1–40"
+  );
+  await expect(
+    page.locator('#panel-errors [data-action="errors-start-chain"]')
+  ).toContainText("Цепочка ошибок (2)");
+
+  await page.locator('[data-range="part2"]').click();
+  await expect(page.locator("#panel-errors .practice-chip").first()).toContainText(
+    "Часть 2 · 81–129"
+  );
+  await expect(
+    page.locator('#panel-errors [data-action="errors-start-chain"]')
+  ).toContainText("Цепочка ошибок (1)");
+
+  await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
+  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 48");
+  await page.locator('#panel-errors [data-action="errors-back"]').click();
+
+  await page.locator('[data-range="all"]').click();
+  await expect(page.locator("#panel-errors .practice-chip").first()).toContainText(
+    "Весь список · 88 глаголов"
+  );
+  await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
+  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 88");
+  await page.locator('#panel-errors [data-action="errors-back"]').click();
+
+  await page.locator('[data-range="part1"]').click();
+  await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
+  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 40");
 });
 
 test("dictionary search, reset and range scope", async ({ page }) => {
@@ -526,7 +573,7 @@ test("info dialog is centered and reset progress clears all local state", async 
     writeBest: { part1: 9 },
     writeStreakBest: { part1: 6 },
     errorData: {
-      all: { ran: true, numbers: [3, 17], best: 2, streaks: {} },
+      part1: { ran: true, numbers: [3, 17], best: 2, streaks: {} },
     },
   });
 

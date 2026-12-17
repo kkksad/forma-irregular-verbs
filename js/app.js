@@ -32,8 +32,6 @@
     { key: "past", label: "Past Simple", trKey: "pastTr" },
     { key: "pp", label: "Participle II", trKey: "ppTr" },
   ];
-  const ALL_FORM_NUMBERS = VERBS.map((verb) => verb.number);
-  const ERROR_SCOPE = "all";
   const ERROR_FORMATS = ["write", "triples"];
   const VERB_BY_NUMBER = new Map(VERBS.map((verb) => [verb.number, verb]));
 
@@ -77,7 +75,7 @@
     },
     errors: {
       label: "Ошибки",
-      hint: "1 полный прогон всех 88 глаголов → цепочка ошибок; слово уходит после 10 правильных подряд.",
+      hint: "1 полный прогон выбранного блока → цепочка ошибок; слово уходит после 10 правильных подряд.",
     },
     dictionary: {
       label: "Словарь",
@@ -150,30 +148,6 @@
         best: Math.max(0, Math.min(9999, rawBest)),
         streaks,
       };
-    }
-
-    if (!result[ERROR_SCOPE]) {
-      const legacy = RANGE_KEYS.filter((range) => range !== ERROR_SCOPE)
-        .map((range) => result[range])
-        .filter(Boolean);
-      if (legacy.length) {
-        const numbers = [...new Set(legacy.flatMap((entry) => entry.numbers))].sort(
-          (a, b) => a - b
-        );
-        const streaks = {};
-        for (const entry of legacy) {
-          for (const [number, streak] of Object.entries(entry.streaks)) {
-            const key = Number(number);
-            streaks[key] = Math.max(streaks[key] || 0, streak);
-          }
-        }
-        result[ERROR_SCOPE] = {
-          ran: true,
-          numbers,
-          best: Math.max(0, ...legacy.map((entry) => entry.best)),
-          streaks,
-        };
-      }
     }
 
     return result;
@@ -645,6 +619,7 @@
     resetQuiz();
     resetTriples();
     resetWriting();
+    resetErrors();
     persistState();
     renderAll();
   }
@@ -2769,11 +2744,11 @@
   }
 
   function errorRangeData() {
-    return state.errorData[ERROR_SCOPE] || null;
+    return state.errorData[state.range] || null;
   }
 
   function startErrorDiagnostic() {
-    const queue = shuffle(ALL_FORM_NUMBERS);
+    const queue = shuffle(getRangeNumbers(state.range));
     state.errors = {
       stage: "diagnostic",
       format: state.errorFormat || "write",
@@ -2851,7 +2826,11 @@
     const best = data ? data.best : 0;
     const hasBest = best > 0;
     const hasErrors = errorCount > 0;
-    const totalVerbs = ALL_FORM_NUMBERS.length;
+    const range = RANGE_META[state.range];
+    const blockLabel =
+      state.range === "all" ? "Весь список · 88 глаголов" : `${range.title} · ${range.label}`;
+    const rangePhrase =
+      state.range === "all" ? "из полного списка" : `из блока «${range.title}»`;
     const format = ERROR_FORMATS.includes(state.errorFormat)
       ? state.errorFormat
       : "write";
@@ -2861,7 +2840,7 @@
         : hasBest
           ? "Ошибок нет — цепочка разобрана"
           : "Ошибок нет — отличный прогон"
-      : "Полный прогон ещё не запускался";
+      : "Полный прогон выбранного блока ещё не запускался";
 
     const actions = hasErrors
       ? `
@@ -2870,12 +2849,12 @@
           ${icon("arrow-right")}
         </button>
         <button type="button" class="btn btn-secondary btn-large" data-action="errors-start-diagnostic">
-          Прогнать все глаголы
+          Прогнать все ${range.count}
         </button>
       `
       : `
         <button type="button" class="btn btn-primary btn-large" data-action="errors-start-diagnostic">
-          ${hasRun ? "Прогнать ещё раз" : "Прогнать все глаголы"}
+          ${hasRun ? "Прогнать ещё раз" : `Прогнать все ${range.count}`}
           ${icon("arrow-right")}
         </button>
       `;
@@ -2885,9 +2864,9 @@
         <div class="practice-copy">
           <p class="eyebrow">Ошибки · цепочка</p>
           <h3>Сначала прогон, потом цепочка ошибок.</h3>
-          <p class="practice-lead">Пройдите все ${pluralizeVerbs(totalVerbs)} один раз: выберите формат — вписать формы или выбрать три из шести. Слова, где ошиблись, попадут в отдельную цепочку. Она идёт по кругу, пока не разберутся ошибки. Слово уходит из цепочки после 10 правильных ответов подряд, а первые слова за счёт возвратов к началу могут уйти раньше.</p>
+          <p class="practice-lead">Пройдите все ${pluralizeVerbs(range.count)} ${rangePhrase} один раз: выберите формат — вписать формы или выбрать три из шести. Слова, где ошиблись, попадут в отдельную цепочку. Она идёт по кругу, пока не разберутся ошибки. Слово уходит из цепочки после 10 правильных ответов подряд, а первые слова за счёт возвратов к началу могут уйти раньше.</p>
           <div class="practice-chips">
-            <span class="practice-chip">${icon("spark")} Все 88 глаголов</span>
+            <span class="practice-chip">${icon("spark")} ${escapeHtml(blockLabel)}</span>
             <span class="practice-chip">${icon("spark")} 1 полный прогон</span>
             <span class="practice-chip">${icon("spark")} ошибки → цепочка</span>
           </div>
@@ -2915,7 +2894,7 @@
             </div>
           </div>
           <div class="practice-actions">${actions}</div>
-          <p class="practice-note">Один прогон — 88 глаголов. Ошибки попадут в цепочку.</p>
+          <p class="practice-note">Один прогон — ${pluralizeVerbs(range.count)}. Ошибки попадут в цепочку.</p>
         </div>
         <div class="practice-visual" data-kind="${format === "triples" ? "quiz" : "write"}" aria-hidden="true">
           <div>
@@ -3454,7 +3433,7 @@
         return;
       }
       const numbers = [...new Set(session.wrong)];
-      state.errorData[ERROR_SCOPE] = {
+      state.errorData[state.range] = {
         ran: true,
         numbers,
         best: 0,
