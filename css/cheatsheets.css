@@ -1,0 +1,741 @@
+/* ==========================================================================
+   FORMA — printable cheat sheets
+   ========================================================================== */
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("../assets/fonts/manrope-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "Manrope";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("../assets/fonts/manrope-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Prata";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/prata-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+  font-family: "Prata";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/prata-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --ink: #171b14;
+  --muted: #5f6658;
+  --muted-soft: #8b907f;
+  --paper: #fffdf8;
+  --canvas: #e9e4d7;
+  --line: rgba(23, 27, 20, 0.16);
+  --line-soft: rgba(23, 27, 20, 0.085);
+  --acid: #dff266;
+  --orange: #ff6a3d;
+  --orange-ink: #b6421b;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Prata", "Times New Roman", Georgia, serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+body.cheatsheets-page {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 9pt;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* --------------------------------------------------------------------------
+   Screen toolbar and intro
+   -------------------------------------------------------------------------- */
+.print-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 12px 28px;
+  background: rgba(243, 239, 229, 0.93);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(18px);
+}
+
+.toolbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: none;
+}
+
+.toolbar-brand .sheet-mark {
+  width: 32px;
+  height: 32px;
+}
+
+.toolbar-brand-word {
+  font-family: var(--font-display);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.toolbar-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.toolbar-nav a {
+  padding: 8px 11px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 750;
+  transition: color 0.2s ease, background-color 0.2s ease;
+}
+
+.toolbar-nav a:hover {
+  color: var(--ink);
+  background: rgba(255, 253, 248, 0.8);
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.toolbar-pdf,
+.toolbar-print {
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.toolbar-pdf {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  border: 1px solid transparent;
+}
+
+.toolbar-pdf:hover {
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.toolbar-print {
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--ink);
+}
+
+.toolbar-print:hover {
+  background: #2a3024;
+}
+
+.screen-intro {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 32px;
+  width: 210mm;
+  margin: 30px auto 26px;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.screen-intro h1 {
+  margin: 9px 0 10px;
+  font-family: var(--font-display);
+  font-size: 46px;
+  font-weight: 400;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+}
+
+.screen-lead {
+  max-width: 610px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.pdf-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 18px;
+}
+
+.pdf-link {
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.pdf-link:hover {
+  border-color: var(--ink);
+}
+
+.pdf-link-primary {
+  background: var(--acid);
+  border-color: var(--acid);
+}
+
+.screen-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 12px 16px;
+  color: var(--paper);
+  background: var(--ink);
+  border-radius: 18px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.screen-note-mark {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 39px;
+  color: var(--ink);
+  background: var(--acid);
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+/* --------------------------------------------------------------------------
+   Sheets: exact A4 canvas
+   -------------------------------------------------------------------------- */
+.sheets {
+  padding: 0 0 70px;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  width: 210mm;
+  height: 297mm;
+  margin: 0 auto 26px;
+  padding: 14mm 14mm 10mm;
+  overflow: hidden;
+  background: var(--paper);
+  border-radius: 3mm;
+  box-shadow: 0 24px 60px -34px rgba(23, 27, 20, 0.42);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding-bottom: 2.8mm;
+  color: var(--muted);
+  border-bottom: 0.2mm solid var(--line);
+}
+
+.sheet-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 2mm;
+}
+
+.sheet-mark {
+  display: block;
+  width: 6mm;
+  height: 6mm;
+}
+
+.sheet-brand-word {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 11pt;
+  line-height: 1;
+}
+
+.sheet-kicker {
+  color: var(--muted);
+  font-size: 6.1pt;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.sheet-title-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 7mm;
+  flex: none;
+  margin-top: 4mm;
+}
+
+.sheet-title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 26pt;
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+
+.sheet-meta {
+  flex: none;
+  padding-bottom: 0.8mm;
+  text-align: right;
+}
+
+.sheet-meta-label {
+  display: block;
+  color: var(--muted);
+  font-size: 6.2pt;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sheet-meta-value {
+  display: block;
+  margin-top: 1.2mm;
+  color: var(--ink);
+  font-size: 7.6pt;
+  font-weight: 750;
+}
+
+.sheet-rule {
+  flex: none;
+  height: 1.1mm;
+  margin: 3.4mm 0 4.2mm;
+  background: linear-gradient(
+    90deg,
+    var(--ink) 0 33%,
+    var(--acid) 33% 66%,
+    var(--orange) 66% 100%
+  );
+  border-radius: 999px;
+}
+
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.sheet-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  margin-top: 2.8mm;
+  padding-top: 2mm;
+  color: var(--muted);
+  border-top: 0.2mm solid var(--line);
+  font-size: 5.9pt;
+  line-height: 1.2;
+}
+
+/* --------------------------------------------------------------------------
+   Irregular verbs
+   -------------------------------------------------------------------------- */
+.iv-columns,
+.ac-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: 100%;
+  column-gap: 8mm;
+}
+
+.iv-col,
+.ac-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.iv-entry {
+  display: grid;
+  grid-template-columns: 5mm minmax(0, 1fr);
+  column-gap: 1.7mm;
+  padding: 1.3mm 0;
+  border-bottom: 0.15mm solid var(--line-soft);
+}
+
+.iv-number {
+  padding-top: 0.25mm;
+  color: var(--orange-ink);
+  font-size: 6pt;
+  font-weight: 850;
+  line-height: 1.35;
+}
+
+.iv-main {
+  min-width: 0;
+}
+
+.iv-forms {
+  color: var(--ink);
+  font-size: 8.1pt;
+  line-height: 1.22;
+}
+
+.iv-forms strong {
+  font-weight: 800;
+}
+
+.iv-forms .sep {
+  color: var(--muted-soft);
+  font-weight: 400;
+}
+
+.iv-translation {
+  margin-top: 0.35mm;
+  color: var(--muted);
+  font-size: 6.55pt;
+  line-height: 1.22;
+}
+
+/* --------------------------------------------------------------------------
+   Academic English
+   -------------------------------------------------------------------------- */
+.ac-entry {
+  padding: 2mm 0;
+  border-bottom: 0.15mm solid var(--line-soft);
+}
+
+.ac-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.8mm 2mm;
+}
+
+.ac-word {
+  color: var(--ink);
+  font-size: 9.3pt;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.ac-ru {
+  color: var(--muted);
+  font-size: 7.15pt;
+  line-height: 1.25;
+}
+
+.ac-def {
+  margin: 0.7mm 0 0;
+  color: var(--ink);
+  font-size: 7.9pt;
+  line-height: 1.28;
+}
+
+.ac-example {
+  margin: 0.65mm 0 0;
+  color: var(--muted);
+  font-size: 6.75pt;
+  font-style: italic;
+  line-height: 1.28;
+}
+
+/* --------------------------------------------------------------------------
+   Past Tenses
+   -------------------------------------------------------------------------- */
+.past-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 2.8mm;
+}
+
+.past-rule {
+  padding: 3mm 3.6mm;
+  background: rgba(255, 255, 255, 0.55);
+  border: 0.2mm solid var(--line);
+  border-radius: 2.5mm;
+}
+
+.past-rule-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4mm;
+}
+
+.past-rule-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13.5pt;
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.past-formula {
+  flex: none;
+  padding: 1mm 3mm;
+  color: var(--ink);
+  background: var(--acid);
+  border-radius: 999px;
+  font-size: 8.1pt;
+  font-weight: 850;
+  line-height: 1.3;
+}
+
+.past-use {
+  margin: 1.2mm 0 1.6mm;
+  color: var(--muted);
+  font-size: 8pt;
+  line-height: 1.3;
+}
+
+.past-points {
+  display: grid;
+  gap: 0.7mm;
+  margin: 0;
+  padding-left: 4mm;
+  color: var(--ink);
+  font-size: 7.25pt;
+  line-height: 1.36;
+}
+
+.past-example {
+  margin: 1.8mm 0 0;
+  color: var(--muted);
+  font-size: 7.5pt;
+  font-style: italic;
+  line-height: 1.3;
+}
+
+/* --------------------------------------------------------------------------
+   Print
+   -------------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+
+  html,
+  body.cheatsheets-page {
+    background: #fff;
+  }
+
+  .screen-only {
+    display: none !important;
+  }
+
+  .sheets {
+    padding: 0;
+  }
+
+  .sheet {
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Smaller screens (screen only; print keeps A4 layout)
+   -------------------------------------------------------------------------- */
+@media screen and (max-width: 900px) {
+  .print-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+  }
+
+  .toolbar-nav {
+    order: 3;
+    width: 100%;
+    margin-right: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  .screen-intro {
+    width: auto;
+    margin: 22px 14px 20px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .screen-intro h1 {
+    font-size: 38px;
+  }
+
+  .screen-note {
+    display: none;
+  }
+
+  .sheets {
+    padding: 0 14px 36px;
+  }
+
+  .sheet {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    margin: 0 0 18px;
+    padding: 20px 16px;
+    overflow: visible;
+    border-radius: 18px;
+  }
+
+  .sheet-title-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .sheet-meta {
+    text-align: left;
+  }
+
+  .sheet-title {
+    font-size: 28px;
+  }
+
+  .sheet-kicker {
+    max-width: 48%;
+    font-size: 9px;
+  }
+
+  .iv-columns,
+  .ac-columns {
+    grid-template-columns: 1fr;
+    height: auto;
+    row-gap: 0;
+  }
+
+  .iv-entry {
+    padding: 10px 0;
+  }
+
+  .iv-forms {
+    font-size: 15px;
+  }
+
+  .iv-translation {
+    font-size: 11px;
+  }
+
+  .iv-number {
+    font-size: 10px;
+  }
+
+  .ac-entry {
+    padding: 14px 0;
+  }
+
+  .ac-word {
+    font-size: 16px;
+  }
+
+  .ac-ru,
+  .ac-def {
+    font-size: 12px;
+  }
+
+  .ac-example {
+    font-size: 11px;
+  }
+
+  .past-rule {
+    padding: 16px;
+  }
+
+  .past-rule-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .past-rule-name {
+    font-size: 20px;
+  }
+
+  .past-formula,
+  .past-use {
+    font-size: 12px;
+  }
+
+  .past-points,
+  .past-example {
+    font-size: 11px;
+  }
+
+  .sheet-foot {
+    font-size: 9px;
+  }
+}

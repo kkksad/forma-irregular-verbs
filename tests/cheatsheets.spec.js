@@ -1,0 +1,77 @@
+const { test, expect } = require("@playwright/test");
+const { AxeBuilder } = require("@axe-core/playwright");
+
+function collectErrors(page) {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  return errors;
+}
+
+test("print cheat sheets include all datasets, PDF files and print controls", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/cheatsheets.html", { waitUntil: "networkidle" });
+
+  await expect(page).toHaveTitle(/Шпоры для печати/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Шпоры для печати");
+  await expect(page.locator(".sheet")).toHaveCount(5);
+  await expect(page.locator(".iv-entry")).toHaveCount(88);
+  await expect(page.locator(".ac-entry")).toHaveCount(39);
+  await expect(page.locator(".past-rule")).toHaveCount(5);
+
+  await expect(page.locator("#irregular-1")).toContainText("arise");
+  await expect(page.locator("#irregular-1")).toContainText("browbeat");
+  await expect(page.locator("#irregular-2")).toContainText("write");
+  await expect(page.locator("#academic-1")).toContainText("discipline");
+  await expect(page.locator("#academic-2")).toContainText("emphasise");
+  await expect(page.locator("#past-1")).toContainText("Past Perfect Continuous");
+
+  const hrefs = await page
+    .locator(".pdf-list a")
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  expect(hrefs).toHaveLength(4);
+  for (const href of hrefs) {
+    const response = await page.request.get(`/${href}`);
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()["content-type"]).toContain("pdf");
+  }
+
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+  expect(errors).toEqual([]);
+
+  await page.goto("/", { waitUntil: "networkidle" });
+  await expect(page.locator('.site-footer a[href="cheatsheets.html"]')).toBeVisible();
+});
+
+test("individual sheet filter and print mode hide screen chrome", async ({ page }) => {
+  await page.goto("/cheatsheets.html?sheet=irregular", { waitUntil: "networkidle" });
+  await expect(page.locator(".sheet")).toHaveCount(2);
+  await expect(page.locator(".iv-entry")).toHaveCount(88);
+  await expect(page.locator(".ac-entry")).toHaveCount(0);
+  await expect(page.locator(".past-rule")).toHaveCount(0);
+  await expect(page.locator(".print-toolbar")).toBeVisible();
+  await expect(page.locator("[data-print]")).toBeVisible();
+
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".print-toolbar")).toBeHidden();
+  await expect(page.locator(".screen-intro")).toBeHidden();
+});
+
+test.describe("mobile", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("cheat sheet hub stays within the phone viewport", async ({ page }) => {
+    await page.goto("/cheatsheets.html", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.locator(".print-toolbar")).toBeVisible();
+    await expect(page.locator("#irregular-1 .iv-entry").first()).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      )
+    ).toBe(0);
+  });
+});
