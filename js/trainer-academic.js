@@ -763,6 +763,28 @@
     },
   ];
 
+  const translationGroups = [
+    ["a1-try", "a3-attempt"],
+    ["a1-underline", "a1-focus", "a3-emphasise"],
+    ["a3-analyse", "a3-examine", "a3-explore", "a3-review", "a3-consider", "a3-discuss"],
+    ["a3-demonstrate", "a3-illustrate"],
+  ];
+
+  const translationCards = cards.filter(
+    (card) =>
+      card.answer2 &&
+      card.tag !== "Word family" &&
+      card.tag !== "Collocations" &&
+      card.id !== "a1-prime"
+  );
+
+  const definitionCards = cards.filter(
+    (card) =>
+      card.tag === "Everyday vs academic" ||
+      card.tag === "Key verb" ||
+      card.id === "a1-in-terms"
+  );
+
   function quizResultCopy(score, total) {
     const ratio = total ? score / total : 0;
     if (score === total) {
@@ -838,6 +860,12 @@
         label: "Тест",
         icon: "quiz",
         hint: "10 смешанных вопросов по выбранному блоку.",
+      },
+      {
+        key: "lexis",
+        label: "Лексика",
+        icon: "spark",
+        hint: "Три задания: перевод, пропуски и сопоставление с определением.",
       },
       {
         key: "write",
@@ -918,6 +946,26 @@
         },
       },
       resultCopy: writingResultCopy,
+    },
+    lexis: {
+      hub: {
+        kicker: "Лексика · тренировка",
+        title: "Три способа проверить слова.",
+        lead: "Выберите формат: найти перевод, вставить нужное слово в предложение или сопоставить слово с английским определением.",
+      },
+      translation: {
+        items: translationCards,
+        groups: translationGroups,
+        length: 10,
+      },
+      gap: {
+        bank: writing,
+        length: 10,
+      },
+      match: {
+        items: definitionCards,
+        pairs: 5,
+      },
     },
     reference: {
       searchPlaceholder: "Найти слово, значение или пример",

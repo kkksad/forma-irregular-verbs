@@ -2262,7 +2262,9 @@ body[data-trainer="past"] .header-actions {
 }
 
 .quiz-shell,
-.writing-shell {
+.writing-shell,
+.lexis-shell,
+.lexis-hub {
   padding: 34px 36px 36px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -4044,7 +4046,9 @@ body[data-trainer="past"] .header-actions {
   }
 
   .quiz-shell,
-  .writing-shell {
+  .writing-shell,
+  .lexis-shell,
+  .lexis-hub {
     padding: 22px;
     border-radius: 27px;
   }
@@ -5703,4 +5707,251 @@ body[data-trainer="past"] .header-actions {
   font-size: 12px;
   font-weight: 700;
   line-height: 1.45;
+}
+
+
+/* Academic lexis hub and matching task */
+.lexis-hub-lead {
+  max-width: 720px;
+  margin: 10px 0 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.lexis-task-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.lexis-task-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 295px;
+  padding: 24px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+
+.lexis-task-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 20px;
+  color: var(--ink);
+  background: var(--acid);
+  border-radius: 14px;
+}
+
+.lexis-task-icon .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.lexis-task-card h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.lexis-task-card > p:not(.eyebrow) {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.lexis-task-meta {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-top: 16px;
+  padding: 6px 10px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.lexis-task-button {
+  justify-content: space-between;
+  width: 100%;
+  margin-top: auto;
+}
+
+.lexis-back-row {
+  margin-bottom: 14px;
+}
+
+.lexis-back-row .text-button {
+  padding-left: 0;
+}
+
+.lexis-translation-prompt {
+  align-items: flex-start;
+  padding: 28px 28px 30px;
+}
+
+.quiz-prompt-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lexis-word {
+  max-width: 100%;
+  margin-top: 10px;
+  font-family: var(--font-display);
+  font-size: clamp(2.3rem, 5vw, 4.7rem);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.lexis-word.is-long {
+  font-size: clamp(2rem, 4.1vw, 3.7rem);
+}
+
+.lexis-word.is-xlong,
+.lexis-word.is-xxlong {
+  font-size: clamp(1.6rem, 3.2vw, 2.7rem);
+}
+
+.lexis-match-intro {
+  margin: 4px 0 18px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.lexis-match-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px;
+}
+
+.lexis-match-column h4 {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lexis-match-list {
+  display: grid;
+  gap: 8px;
+}
+
+.lexis-match-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: left;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s var(--ease);
+}
+
+.lexis-match-item:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.lexis-match-item.is-selected {
+  color: var(--surface);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+
+.lexis-match-item.is-matched {
+  background: var(--green-soft);
+  border-color: var(--green);
+  cursor: default;
+  opacity: 1;
+}
+
+.lexis-match-item.is-wrong {
+  background: var(--red-soft);
+  border-color: var(--red);
+}
+
+.lexis-match-item:disabled {
+  opacity: 1;
+}
+
+.lexis-match-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lexis-match-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--green);
+}
+
+.lexis-match-mark .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.lexis-match-help {
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .lexis-task-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lexis-task-card {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .lexis-match-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .lexis-task-card {
+    padding: 20px;
+  }
+
+  .lexis-translation-prompt {
+    padding: 20px;
+  }
+
+  .lexis-match-item {
+    min-height: 52px;
+  }
 }

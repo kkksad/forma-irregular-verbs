@@ -74,6 +74,75 @@ async function completeWritingRound(page, trainer, prefix) {
   await expect(page.locator(`#${prefix}-write-result-title`)).toBeVisible();
 }
 
+async function currentLexisTranslationCard(page) {
+  return page.evaluate(() => {
+    const word = document
+      .querySelector("#academic-panel-lexis .lexis-word")
+      ?.textContent.trim();
+    const card = window.FormaAcademic.data.lexis.translation.items.find(
+      (item) => item.front === word
+    );
+    return card ? { front: card.front, correct: card.answer2 } : null;
+  });
+}
+
+async function completeLexisTranslation(page, wrongFirst = false) {
+  let failedCard = null;
+  for (let index = 0; index < 10; index += 1) {
+    const card = await currentLexisTranslationCard(page);
+    expect(card).not.toBeNull();
+    const options = page.locator("#academic-panel-lexis [data-tt-lexis-option]");
+    const texts = await options.locator(".option-text").allInnerTexts();
+    const correctIndex = texts.indexOf(card.correct);
+    expect(correctIndex).toBeGreaterThanOrEqual(0);
+    const choice = wrongFirst && index === 0 ? (correctIndex === 0 ? 1 : 0) : correctIndex;
+    if (wrongFirst && index === 0) failedCard = card;
+    await options.nth(choice).click();
+    await expect(page.locator("#academic-panel-lexis .feedback-title")).toContainText(
+      wrongFirst && index === 0 ? "Правильный ответ" : "Верно!"
+    );
+    await page.locator('#academic-panel-lexis [data-tt-action="lexis-translate-next"]').click();
+  }
+  return failedCard;
+}
+
+async function currentLexisGapItem(page) {
+  return page.evaluate(() => {
+    const normalize = (value) =>
+      String(value)
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    const promptElement = document.querySelector("#academic-panel-lexis .tt-question-prompt");
+    if (!promptElement) return null;
+    const prompt = normalize(promptElement.innerHTML);
+    const item = window.FormaAcademic.data.lexis.gap.bank.find(
+      (entry) => normalize(entry.prompt) === prompt
+    );
+    return item ? { accepted: item.accepted, display: item.answerDisplay } : null;
+  });
+}
+
+async function completeLexisGap(page) {
+  for (let index = 0; index < 10; index += 1) {
+    const item = await currentLexisGapItem(page);
+    expect(item).not.toBeNull();
+    await page.locator("#academic-panel-lexis [data-tt-lexis-gap-input]").fill(item.accepted[0]);
+    await page.locator('#academic-panel-lexis button[type="submit"]').click();
+    await expect(page.locator("#academic-panel-lexis .feedback-title")).toContainText("Верно!");
+    await page.locator('#academic-panel-lexis [data-tt-action="lexis-gap-next"]').click();
+  }
+}
+
+async function completeLexisMatching(page) {
+  for (let index = 0; index < 5; index += 1) {
+    const word = page.locator("#academic-panel-lexis [data-tt-match-word]:not([disabled])").first();
+    const pairIndex = await word.getAttribute("data-tt-match-word");
+    await word.click();
+    await page.locator(`#academic-panel-lexis [data-tt-match-def="${pairIndex}"]`).click();
+  }
+}
+
 async function auditPage(page) {
   const results = await new AxeBuilder({ page }).analyze();
   const details = results.violations.map((violation) => ({
@@ -208,6 +277,46 @@ test("Academic writing accepts a full round and stores ten correct answers", asy
   expect(errors).toEqual([]);
 });
 
+test("Academic lexis offers translation, gap-fill and definition-matching tasks", async ({ page }) => {
+  const errors = collectErrors(page);
+  await openTrainer(page, "academic");
+  await page.locator("#academic-tab-lexis").click();
+  await expect(page.locator("#academic-lexis-hub-title")).toHaveText("Три способа проверить слова.");
+  await expect(page.locator("#academic-panel-lexis .lexis-task-card")).toHaveCount(3);
+
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-translate"]').click();
+  const failedCard = await completeLexisTranslation(page, true);
+  await expect(page.locator("#academic-lexis-translation-result-title")).toHaveText("Почти идеально.");
+  await expect(page.locator("#academic-panel-lexis .result-wrong")).toContainText(failedCard.front);
+  await expect(page.locator("#academic-panel-lexis .result-wrong")).toContainText(failedCard.correct);
+
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-hub"]').click();
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-gap"]').click();
+  await completeLexisGap(page);
+  await expect(page.locator("#academic-lexis-gap-result-title")).toHaveText("Идеально.");
+
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-hub"]').click();
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-match"]').click();
+  const firstWord = page.locator("#academic-panel-lexis [data-tt-match-word]").first();
+  const pairIndex = await firstWord.getAttribute("data-tt-match-word");
+  await firstWord.click();
+  await page
+    .locator(`#academic-panel-lexis [data-tt-match-def]:not([data-tt-match-def="${pairIndex}"])`)
+    .first()
+    .click();
+  await expect(page.locator("#academic-panel-lexis .lexis-match-status")).toContainText("Ошибок: 1");
+  await expect(page.locator("#academic-panel-lexis .endless-stats")).toContainText("Ошибок: 1");
+  await completeLexisMatching(page);
+  await expect(page.locator("#academic-lexis-match-result-title")).toHaveText("Все пары найдены.");
+  await expect(page.locator("#academic-panel-lexis .result-copy")).toContainText("Ошибок: 1");
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), ACADEMIC_KEY);
+  expect(stored.mode).toBe("lexis");
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.locator("#academic-lexis-hub-title")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("Academic reference search, unit filtering and empty state work", async ({ page }) => {
   const errors = collectErrors(page);
   await openTrainer(page, "academic");
@@ -284,6 +393,23 @@ test("new trainers ship complete datasets and the character question has the rig
             Boolean(item.prompt) &&
             Boolean(item.answerDisplay)
         ),
+        lexis: {
+          translation: academic.lexis.translation.items.length,
+          gap: academic.lexis.gap.bank.length,
+          match: academic.lexis.match.items.length,
+          valid:
+            academic.lexis.translation.items.every(
+              (card) => Boolean(card.front) && Boolean(card.answer2)
+            ) &&
+            academic.lexis.match.items.every(
+              (card) => Boolean(card.front) && Boolean(card.answer)
+            ) &&
+            academic.lexis.translation.groups.every((group) =>
+              group.every((cardId) =>
+                academic.cards.items.some((card) => card.id === cardId)
+              )
+            ),
+        },
         characterAnswer:
           character && character.options[character.correctIndex],
       },
@@ -316,6 +442,12 @@ test("new trainers ship complete datasets and the character question has the rig
     writing: 20,
     quizValid: true,
     writingValid: true,
+    lexis: {
+      translation: 34,
+      gap: 20,
+      match: 27,
+      valid: true,
+    },
     characterAnswer: "The character of the debate changed after the report.",
   });
   expect(data.past).toMatchObject({
@@ -349,8 +481,26 @@ test("main new trainer views pass axe accessibility checks", async ({ page }) =>
   await page.locator("#academic-tab-reference").click();
   await auditPage(page);
 
+  await page.locator("#academic-tab-lexis").click();
+  await auditPage(page);
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-translate"]').click();
+  await page.locator("#academic-panel-lexis [data-tt-lexis-option]").first().click();
+  await auditPage(page);
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-hub"]').click();
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-gap"]').click();
+  await auditPage(page);
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-hub"]').click();
+  await page.locator('#academic-panel-lexis [data-tt-action="lexis-match"]').click();
+  await auditPage(page);
+  await page.locator("#academic-panel-lexis [data-tt-match-word]").first().click();
+  await auditPage(page);
+
   await page.locator('.trainer-tab[data-trainer="past"]').click();
   await expect(page.locator("#trainer-past")).toBeVisible();
+  await expect(page.locator('.trainer-tab[data-trainer="past"]')).toHaveCSS(
+    "color",
+    "rgb(251, 249, 243)"
+  );
   await auditPage(page);
   await page.locator('#past-panel-cards [data-tt-action="cards-flip"]').click();
   await auditPage(page);
@@ -374,6 +524,21 @@ test.describe("mobile", () => {
     await expect(page.locator("#trainer-academic")).toBeVisible();
     await expect(page.locator(".header-actions")).toBeHidden();
     let overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+
+    await page.locator("#academic-tab-lexis").click();
+    await expect(page.locator("#academic-lexis-hub-title")).toBeVisible();
+    overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(overflow.scrollWidth).toBe(overflow.clientWidth);
+    await page.locator('#academic-panel-lexis [data-tt-action="lexis-match"]').click();
+    await expect(page.locator("#academic-panel-lexis [data-tt-match-word]").first()).toBeVisible();
+    overflow = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
     }));

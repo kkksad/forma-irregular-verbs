@@ -126,6 +126,7 @@
     const quizConfig = config.quiz || null;
     const writingConfig = config.writing || null;
     const referenceConfig = config.reference || null;
+    const lexisConfig = config.lexis || null;
     const quizBank = quizConfig && Array.isArray(quizConfig.bank) ? quizConfig.bank : [];
     const writingBank = writingConfig && Array.isArray(writingConfig.bank) ? writingConfig.bank : [];
     const quizLength = quizConfig ? Math.min(quizConfig.length || 10, quizBank.length) : 0;
@@ -182,6 +183,7 @@
       cards: null,
       quiz: { stage: "start" },
       writing: { stage: "start" },
+      lexis: { task: null, translation: null, gap: null, match: null },
     };
 
     let initialized = false;
@@ -437,6 +439,9 @@
         case "reference":
           renderReferencePanel();
           break;
+        case "lexis":
+          renderLexisPanel();
+          break;
         default:
           break;
       }
@@ -459,6 +464,7 @@
       state.reference.query = "";
       resetQuiz();
       resetWriting();
+      resetLexis();
       startCardSession("learn");
       persist();
       syncUnitsUI();
@@ -1400,6 +1406,7 @@
       total,
       best,
       ratio,
+      eyebrow,
       reviewHeading,
       reviewNote,
       reviewHTML,
@@ -1414,13 +1421,19 @@
               <span>из ${total}</span>
             </div>
             <div class="result-copy">
-              <p class="eyebrow">${kind === "quiz" ? "Результат теста" : "Результат письма"}</p>
+              <p class="eyebrow">${escapeHtml(
+                eyebrow || (kind === "quiz" ? "Результат теста" : "Результат письма")
+              )}</p>
               <h3 id="${id}-${kind}-result-title" tabindex="-1">${escapeHtml(title)}</h3>
               <p>${escapeHtml(text)}</p>
-              <div class="result-best">
-                ${icon("check-circle")}
-                <span>Лучший результат: ${best} / ${total}</span>
-              </div>
+              ${
+                typeof best === "number"
+                  ? `<div class="result-best">
+                      ${icon("check-circle")}
+                      <span>Лучший результат: ${best} / ${total}</span>
+                    </div>`
+                  : ""
+              }
             </div>
           </div>
           <div class="result-wrong">
@@ -1431,6 +1444,907 @@
           <div class="result-actions">${actions}</div>
         </section>
       `;
+    }
+
+    // ---------------------------------------------------------------------
+    // Lexis: translation, gap-fill and definition matching
+    // ---------------------------------------------------------------------
+    function resetLexis() {
+      state.lexis = { task: null, translation: null, gap: null, match: null };
+    }
+
+    function lexisTranslationItems() {
+      if (!lexisConfig || !lexisConfig.translation) return [];
+      const items = Array.isArray(lexisConfig.translation.items)
+        ? lexisConfig.translation.items
+        : [];
+      return hasUnits && state.unit !== "all"
+        ? items.filter((item) => item.unit === state.unit)
+        : items;
+    }
+
+    function lexisGapItems() {
+      if (!lexisConfig || !lexisConfig.gap) return [];
+      const bank = Array.isArray(lexisConfig.gap.bank) ? lexisConfig.gap.bank : [];
+      return hasUnits && state.unit !== "all"
+        ? bank.filter((item) => item.unit === state.unit)
+        : bank;
+    }
+
+    function lexisMatchItems() {
+      if (!lexisConfig || !lexisConfig.match) return [];
+      const items = Array.isArray(lexisConfig.match.items)
+        ? lexisConfig.match.items
+        : [];
+      return hasUnits && state.unit !== "all"
+        ? items.filter((item) => item.unit === state.unit)
+        : items;
+    }
+
+    function lexisTranslationGroupMap() {
+      const result = new Map();
+      const groups =
+        (lexisConfig &&
+          lexisConfig.translation &&
+          Array.isArray(lexisConfig.translation.groups) &&
+          lexisConfig.translation.groups) ||
+        [];
+      groups.forEach((group) => {
+        const ids = new Set(group);
+        for (const id of group) result.set(id, ids);
+      });
+      return result;
+    }
+
+    function lexisTranslationDistractors(card, pool, groupMap) {
+      const group = groupMap.get(card.id);
+      const strong = [];
+      const all = [];
+      for (const candidate of pool) {
+        if (!candidate.answer2 || candidate.id === card.id) continue;
+        if (candidate.answer2 === card.answer2) continue;
+        all.push(candidate.answer2);
+        if (!group || !group.has(candidate.id)) strong.push(candidate.answer2);
+      }
+      const unique = (values) => [...new Set(values)];
+      let picks = sample(unique(strong), 3);
+      if (picks.length < 3) picks = sample(unique(all), 3);
+      return picks;
+    }
+
+    function makeLexisTranslationQuestion(card, pool, groupMap) {
+      const distractors = lexisTranslationDistractors(card, pool, groupMap);
+      const options = shuffle([card.answer2, ...distractors]);
+      return {
+        id: card.id,
+        front: card.front,
+        answer: card.answer,
+        tag: card.tag,
+        correctAnswer: card.answer2,
+        options,
+        correctIndex: options.indexOf(card.answer2),
+        answered: false,
+        selected: null,
+      };
+    }
+
+    function startLexisTranslation() {
+      if (!lexisConfig || !lexisConfig.translation) return;
+      const pool = lexisTranslationItems();
+      if (!pool.length) return;
+      const groupMap = lexisTranslationGroupMap();
+      const length = Math.min(lexisConfig.translation.length || 10, pool.length);
+      const questions = sample(pool, length).map((card) =>
+        makeLexisTranslationQuestion(card, pool, groupMap)
+      );
+      state.lexis = {
+        task: "translation",
+        translation: {
+          stage: "playing",
+          questions,
+          index: 0,
+          correct: 0,
+          wrong: [],
+        },
+        gap: null,
+        match: null,
+      };
+      renderLexisPanel({ focusOption: true });
+    }
+
+    function currentLexisTranslationQuestion() {
+      if (!state.lexis || !state.lexis.translation) return null;
+      return state.lexis.translation.questions[state.lexis.translation.index] || null;
+    }
+
+    function answerLexisTranslation(optionIndex) {
+      const translation = state.lexis && state.lexis.translation;
+      if (!translation || translation.stage !== "playing") return;
+      const question = currentLexisTranslationQuestion();
+      if (!question || question.answered) return;
+      if (optionIndex < 0 || optionIndex >= question.options.length) return;
+      question.answered = true;
+      question.selected = optionIndex;
+      if (optionIndex === question.correctIndex) translation.correct += 1;
+      else translation.wrong.push(question);
+      renderLexisPanel({ focusNext: true });
+    }
+
+    function nextLexisTranslation() {
+      const translation = state.lexis && state.lexis.translation;
+      if (!translation || translation.stage !== "playing") return;
+      const question = currentLexisTranslationQuestion();
+      if (!question || !question.answered) return;
+      if (translation.index + 1 < translation.questions.length) {
+        translation.index += 1;
+        renderLexisPanel({ focusOption: true });
+        return;
+      }
+      translation.stage = "result";
+      renderLexisPanel({ focusHeading: true });
+    }
+
+    function lexisTranslationReviewMarkup() {
+      const wrong = state.lexis.translation.wrong;
+      if (!wrong.length) return '<div class="wrong-empty">Ошибок нет — все переводы верны.</div>';
+      return `<div class="tt-review-list">${wrong
+        .map(
+          (question, index) => `
+            <div class="tt-review-item">
+              <span class="tt-review-num">${index + 1}</span>
+              <div class="tt-review-body">
+                <div class="tt-review-prompt">${escapeHtml(question.front)}</div>
+                <div class="tt-review-answer">Верно: <strong>${escapeHtml(
+                  question.correctAnswer
+                )}</strong></div>
+              </div>
+            </div>
+          `
+        )
+        .join("")}</div>`;
+    }
+
+    function lexisResultCopy(task, score, total) {
+      const ratio = total ? score / total : 0;
+      const plural = task === "translation" ? "переводов" : "пропусков";
+      const title =
+        score === total
+          ? "Идеально."
+          : ratio >= 0.8
+            ? "Почти идеально."
+            : ratio >= 0.6
+              ? "Хорошая работа."
+              : "Есть над чем поработать.";
+      return {
+        title,
+        text: `Верно ${score} из ${total} ${plural}. ${
+          score === total
+            ? "Все задания выполнены без ошибок."
+            : "Разберите ошибки и попробуйте ещё раз."
+        }`,
+      };
+    }
+
+    function lexisTranslationResultMarkup() {
+      const translation = state.lexis.translation;
+      const total = translation.questions.length;
+      const copy = lexisResultCopy("translation", translation.correct, total);
+      return resultMarkup({
+        kind: "lexis-translation",
+        eyebrow: "Лексика · перевод",
+        title: copy.title,
+        text: copy.text,
+        score: translation.correct,
+        total,
+        best: undefined,
+        ratio: total ? translation.correct / total : 0,
+        reviewHeading: "Разобрать ошибки",
+        reviewNote: "Эти слова стоит повторить в карточках.",
+        reviewHTML: lexisTranslationReviewMarkup(),
+        actions: `
+          <button type="button" class="btn btn-primary btn-large" data-tt-action="lexis-translate">
+            Ещё раз
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-tt-action="lexis-hub">
+            К заданиям
+          </button>
+        `,
+      });
+    }
+
+    function lexisTranslationMarkup() {
+      const translation = state.lexis.translation;
+      const question = currentLexisTranslationQuestion();
+      if (!question) return lexisHubMarkup();
+      const total = translation.questions.length;
+      const number = translation.index + 1;
+      const answered = question.answered;
+      const selected = question.selected;
+      const isCorrect = answered && selected === question.correctIndex;
+      const correctOption = question.options[question.correctIndex];
+      const progress = Math.round(((translation.index + (answered ? 1 : 0)) / total) * 100);
+      const nextLabel = number >= total ? "Показать результат" : "Следующий вопрос";
+
+      const optionsHTML = question.options
+        .map((option, index) => {
+          const classes = ["quiz-option"];
+          const isCorrectOption = answered && index === question.correctIndex;
+          const isWrongOption = answered && selected === index && index !== question.correctIndex;
+          if (isCorrectOption) classes.push("is-correct");
+          if (isWrongOption) classes.push("is-wrong");
+          if (answered && !isCorrectOption && !isWrongOption) classes.push("is-muted");
+          const mark = isCorrectOption
+            ? `<span class="option-mark">${icon("check")}</span>`
+            : isWrongOption
+              ? `<span class="option-mark">${icon("close")}</span>`
+              : "";
+          return `
+            <button type="button" class="${classes.join(" ")}" data-tt-lexis-option="${index}" ${
+              answered ? "disabled" : ""
+            }>
+              <span class="option-letter">${"ABCD"[index]}</span>
+              <span class="option-text">${escapeHtml(option)}</span>
+              ${mark}
+            </button>
+          `;
+        })
+        .join("");
+
+      const feedback = answered
+        ? `
+          <div class="feedback ${isCorrect ? "is-correct" : "is-wrong"}" role="status">
+            <span class="feedback-icon">${icon(isCorrect ? "check" : "close")}</span>
+            <div>
+              <p class="feedback-title">${
+                isCorrect ? "Верно!" : `Правильный ответ: ${escapeHtml(correctOption)}`
+              }</p>
+              ${
+                question.answer
+                  ? `<p class="feedback-detail">${escapeHtml(question.front)} — ${escapeHtml(
+                      question.answer
+                    )}</p>`
+                  : ""
+              }
+            </div>
+          </div>
+        `
+        : "";
+
+      const actions = answered
+        ? `
+          <div class="quiz-actions">
+            <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
+            <button type="button" class="btn btn-primary" data-tt-action="lexis-translate-next">
+              ${nextLabel}
+              ${icon("arrow-right")}
+            </button>
+          </div>
+        `
+        : `
+          <div class="quiz-actions">
+            <p class="quiz-shortcut-note">Клавиши <kbd>1</kbd>–<kbd>4</kbd> тоже работают</p>
+          </div>
+        `;
+
+      return `
+        <div class="lexis-shell">
+          ${lexisBackMarkup()}
+          <div class="quiz-top">
+            <div>
+              <span class="quiz-kicker">Лексика · перевод${question.tag ? ` · ${escapeHtml(question.tag)}` : ""}</span>
+              <h3>Выберите правильный перевод</h3>
+            </div>
+            <span class="quiz-counter">Вопрос ${number} из ${total}</span>
+          </div>
+          <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+          <div class="quiz-prompt tt-quiz-prompt lexis-translation-prompt">
+            <span class="quiz-prompt-label">Английское слово</span>
+            <div class="lexis-word ${wordClass(question.front)}" lang="en">${escapeHtml(question.front)}</div>
+          </div>
+          <div class="quiz-options" role="group" aria-label="Варианты перевода">${optionsHTML}</div>
+          ${feedback}
+          ${actions}
+        </div>
+      `;
+    }
+
+    function currentLexisGapItem() {
+      if (!state.lexis || !state.lexis.gap) return null;
+      return state.lexis.gap.queue[state.lexis.gap.index] || null;
+    }
+
+    function startLexisGap() {
+      if (!lexisConfig || !lexisConfig.gap) return;
+      const bank = lexisGapItems();
+      if (!bank.length) return;
+      const length = Math.min(lexisConfig.gap.length || 10, bank.length);
+      state.lexis = {
+        task: "gap",
+        translation: null,
+        gap: {
+          stage: "playing",
+          queue: sample(bank, length),
+          index: 0,
+          correct: 0,
+          wrong: [],
+          checked: false,
+          isCorrect: false,
+          revealed: false,
+          input: "",
+        },
+        match: null,
+      };
+      renderLexisPanel({ focusInput: true });
+    }
+
+    function checkLexisGap(revealed = false) {
+      const gapState = state.lexis && state.lexis.gap;
+      if (!gapState || gapState.stage !== "playing" || gapState.checked) return;
+      const item = currentLexisGapItem();
+      if (!item) return;
+
+      if (!revealed) {
+        const input = query("[data-tt-lexis-gap-input]", getPanel("lexis"));
+        const value = input ? input.value : gapState.input;
+        gapState.input = value;
+        if (!value.trim()) {
+          if (input) {
+            const error = input.closest(".field")?.querySelector(".tt-write-error");
+            if (error) error.hidden = false;
+            focusElement(input);
+          }
+          return;
+        }
+        const normalized = normalizeAnswer(value);
+        gapState.isCorrect = item.accepted.some(
+          (answer) => normalizeAnswer(answer) === normalized
+        );
+        gapState.revealed = false;
+      } else {
+        gapState.isCorrect = false;
+        gapState.revealed = true;
+      }
+
+      gapState.checked = true;
+      if (gapState.isCorrect) gapState.correct += 1;
+      else gapState.wrong.push(item);
+      renderLexisPanel({ focusNext: true });
+    }
+
+    function nextLexisGap() {
+      const gapState = state.lexis && state.lexis.gap;
+      if (!gapState || gapState.stage !== "playing" || !gapState.checked) return;
+      if (gapState.index + 1 < gapState.queue.length) {
+        gapState.index += 1;
+        gapState.checked = false;
+        gapState.isCorrect = false;
+        gapState.revealed = false;
+        gapState.input = "";
+        renderLexisPanel({ focusInput: true });
+        return;
+      }
+      gapState.stage = "result";
+      renderLexisPanel({ focusHeading: true });
+    }
+
+    function lexisGapReviewMarkup() {
+      const wrong = state.lexis.gap.wrong;
+      if (!wrong.length) return '<div class="wrong-empty">Ошибок нет — все слова на месте.</div>';
+      return `<div class="tt-review-list">${wrong
+        .map(
+          (item, index) => `
+            <div class="tt-review-item">
+              <span class="tt-review-num">${index + 1}</span>
+              <div class="tt-review-body">
+                <div class="tt-review-prompt">${item.prompt}</div>
+                <div class="tt-review-answer">Верно: <strong>${escapeHtml(
+                  item.answerDisplay
+                )}</strong></div>
+              </div>
+            </div>
+          `
+        )
+        .join("")}</div>`;
+    }
+
+    function lexisGapResultMarkup() {
+      const gapState = state.lexis.gap;
+      const total = gapState.queue.length;
+      const copy = lexisResultCopy("gap", gapState.correct, total);
+      return resultMarkup({
+        kind: "lexis-gap",
+        eyebrow: "Лексика · пропуски",
+        title: copy.title,
+        text: copy.text,
+        score: gapState.correct,
+        total,
+        best: undefined,
+        ratio: total ? gapState.correct / total : 0,
+        reviewHeading: "Разобрать ошибки",
+        reviewNote: "Эти предложения стоит повторить в карточках.",
+        reviewHTML: lexisGapReviewMarkup(),
+        actions: `
+          <button type="button" class="btn btn-primary btn-large" data-tt-action="lexis-gap">
+            Ещё раз
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-tt-action="lexis-hub">
+            К заданиям
+          </button>
+        `,
+      });
+    }
+
+    function lexisGapMarkup() {
+      const gapState = state.lexis.gap;
+      const item = currentLexisGapItem();
+      if (!item) return lexisHubMarkup();
+      const total = gapState.queue.length;
+      const number = gapState.index + 1;
+      const checked = gapState.checked;
+      const progress = Math.round(((gapState.index + (checked ? 1 : 0)) / total) * 100);
+      const nextLabel = number >= total ? "Показать результат" : "Следующее задание";
+      const inputId = `${id}-lexis-gap-answer`;
+
+      const mark = checked
+        ? `<span class="field-mark is-visible ${gapState.isCorrect ? "is-correct" : "is-wrong"}">${icon(
+            gapState.isCorrect ? "check" : "close"
+          )}</span>`
+        : `<span class="field-mark"></span>`;
+
+      const feedback = checked
+        ? `
+          <div class="feedback writing-feedback ${gapState.isCorrect ? "is-correct" : "is-wrong"}" role="status">
+            <span class="feedback-icon">${icon(gapState.isCorrect ? "check" : "close")}</span>
+            <div>
+              <p class="feedback-title">${
+                gapState.isCorrect
+                  ? "Верно!"
+                  : `Правильный ответ: ${escapeHtml(item.answerDisplay)}`
+              }</p>
+              ${item.explanation ? `<p class="feedback-detail">${escapeHtml(item.explanation)}</p>` : ""}
+            </div>
+          </div>
+        `
+        : "";
+
+      const actions = checked
+        ? `
+          <div class="writing-form-actions">
+            <span class="writing-hint"><kbd>Enter</kbd> — дальше</span>
+            <button type="button" class="btn btn-primary" data-tt-action="lexis-gap-next">
+              ${nextLabel}
+              ${icon("arrow-right")}
+            </button>
+          </div>
+        `
+        : `
+          <div class="writing-form-actions">
+            <button type="submit" class="btn btn-primary">
+              Проверить
+              ${icon("check")}
+            </button>
+            <button type="button" class="btn btn-quiet" data-tt-action="lexis-gap-reveal">Не помню</button>
+            <span class="writing-hint"><kbd>Enter</kbd> — проверить</span>
+          </div>
+        `;
+
+      return `
+        <div class="lexis-shell">
+          ${lexisBackMarkup()}
+          <div class="quiz-top">
+            <div>
+              <span class="quiz-kicker">Лексика · пропуски</span>
+              <h3>Вставьте правильное слово</h3>
+            </div>
+            <span class="quiz-counter">Задание ${number} из ${total}</span>
+          </div>
+          <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+          <form class="tt-writing-form" data-tt-lexis-gap-form novalidate>
+            <div class="quiz-prompt tt-writing-prompt">
+              <div class="tt-question-prompt">${item.prompt}</div>
+            </div>
+            <div class="tt-answer-row">
+              <div class="field tt-write-field">
+                <label for="${inputId}">Слово</label>
+                <div class="field-input-wrap">
+                  <input
+                    id="${inputId}"
+                    type="text"
+                    value="${escapeHtml(gapState.input)}"
+                    placeholder="Впишите слово"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    data-tt-lexis-gap-input
+                    ${checked ? "disabled" : ""}
+                    class="${checked ? (gapState.isCorrect ? "is-correct" : "is-wrong") : ""}"
+                  >
+                  ${mark}
+                </div>
+                <p class="tt-write-error" hidden>Впишите слово.</p>
+              </div>
+            </div>
+            ${feedback}
+            ${actions}
+          </form>
+        </div>
+      `;
+    }
+
+    function currentLexisMatch() {
+      return (state.lexis && state.lexis.match) || null;
+    }
+
+    function startLexisMatch() {
+      if (!lexisConfig || !lexisConfig.match) return;
+      const pool = lexisMatchItems();
+      if (!pool.length) return;
+      const pairCount = Math.min(lexisConfig.match.pairs || 5, pool.length);
+      const chosen = sample(pool, pairCount);
+      state.lexis = {
+        task: "match",
+        translation: null,
+        gap: null,
+        match: {
+          stage: "playing",
+          pairs: chosen.map((card) => ({
+            id: card.id,
+            word: card.front,
+            definition: card.answer,
+            matched: false,
+          })),
+          wordOrder: shuffle(chosen.map((_, index) => index)),
+          definitionOrder: shuffle(chosen.map((_, index) => index)),
+          selectedWord: null,
+          selectedDefinition: null,
+          lastWrong: null,
+          mistakes: 0,
+          matchedCount: 0,
+        },
+      };
+      renderLexisPanel({ focusMatch: true });
+    }
+
+    function resolveLexisMatch() {
+      const match = currentLexisMatch();
+      if (!match || match.stage !== "playing") return;
+      if (match.selectedWord === null || match.selectedDefinition === null) return;
+      const wordIndex = match.selectedWord;
+      const definitionIndex = match.selectedDefinition;
+      if (wordIndex === definitionIndex) {
+        match.pairs[wordIndex].matched = true;
+        match.matchedCount += 1;
+        match.selectedWord = null;
+        match.selectedDefinition = null;
+        match.lastWrong = null;
+        if (match.matchedCount >= match.pairs.length) {
+          match.stage = "result";
+          renderLexisPanel({ focusHeading: true });
+          return;
+        }
+        renderLexisPanel({ focusMatch: true });
+      } else {
+        match.mistakes += 1;
+        match.lastWrong = { word: wordIndex, definition: definitionIndex };
+        match.selectedWord = null;
+        match.selectedDefinition = null;
+        renderLexisPanel({ focusMatch: true });
+      }
+    }
+
+    function selectLexisMatchWord(index) {
+      const match = currentLexisMatch();
+      if (!match || match.stage !== "playing") return;
+      const pair = match.pairs[index];
+      if (!pair || pair.matched) return;
+      match.lastWrong = null;
+      match.selectedWord = match.selectedWord === index ? null : index;
+      if (match.selectedWord !== null && match.selectedDefinition !== null) {
+        resolveLexisMatch();
+        return;
+      }
+      renderLexisPanel({ focusMatch: true });
+    }
+
+    function selectLexisMatchDefinition(index) {
+      const match = currentLexisMatch();
+      if (!match || match.stage !== "playing") return;
+      const pair = match.pairs[index];
+      if (!pair || pair.matched) return;
+      match.lastWrong = null;
+      match.selectedDefinition = match.selectedDefinition === index ? null : index;
+      if (match.selectedWord !== null && match.selectedDefinition !== null) {
+        resolveLexisMatch();
+        return;
+      }
+      renderLexisPanel({ focusMatch: true });
+    }
+
+    function lexisMatchResultMarkup() {
+      const match = currentLexisMatch();
+      const total = match.pairs.length;
+      const errors = match.mistakes;
+      const title = errors === 0 ? "Идеально. Все пары найдены." : "Все пары найдены.";
+      const text =
+        errors === 0
+          ? `Вы сопоставили все ${total} ${pluralizeRu(total, ["пару", "пары", "пар"])} без ошибок.`
+          : `Вы сопоставили все ${total} ${pluralizeRu(total, ["пару", "пары", "пар"])}. Ошибок: ${errors}.`;
+
+      return `
+        <section class="result-shell" aria-labelledby="${id}-lexis-match-result-title">
+          <div class="result-head">
+            <div class="result-score" aria-hidden="true">
+              <strong>${total}</strong>
+              <span>пар</span>
+            </div>
+            <div class="result-copy">
+              <p class="eyebrow">Лексика · определения</p>
+              <h3 id="${id}-lexis-match-result-title" tabindex="-1">${escapeHtml(title)}</h3>
+              <p>${escapeHtml(text)}</p>
+            </div>
+          </div>
+          <div class="result-actions">
+            <button type="button" class="btn btn-primary btn-large" data-tt-action="lexis-match">
+              Ещё набор
+              ${icon("repeat")}
+            </button>
+            <button type="button" class="btn btn-secondary btn-large" data-tt-action="lexis-hub">
+              К заданиям
+            </button>
+          </div>
+        </section>
+      `;
+    }
+
+    function lexisMatchItemClasses(options) {
+      const classes = ["lexis-match-item"];
+      if (options.selected) classes.push("is-selected");
+      if (options.matched) classes.push("is-matched");
+      if (options.wrong) classes.push("is-wrong");
+      return classes.join(" ");
+    }
+
+    function lexisMatchMarkup() {
+      const match = currentLexisMatch();
+      if (!match) return lexisHubMarkup();
+      if (match.stage === "result") return lexisMatchResultMarkup();
+      const total = match.pairs.length;
+      const words = match.wordOrder
+        .map((pairIndex) => {
+          const pair = match.pairs[pairIndex];
+          return `
+            <button
+              type="button"
+              class="${lexisMatchItemClasses({
+                selected: match.selectedWord === pairIndex,
+                matched: pair.matched,
+                wrong: match.lastWrong && match.lastWrong.word === pairIndex,
+              })}"
+              data-tt-match-word="${pairIndex}"
+              aria-pressed="${match.selectedWord === pairIndex}"
+              ${pair.matched ? "disabled" : ""}
+            >
+              <span class="lexis-match-text" lang="en">${escapeHtml(pair.word)}</span>
+              ${pair.matched ? `<span class="lexis-match-mark">${icon("check")}</span>` : ""}
+            </button>
+          `;
+        })
+        .join("");
+      const definitions = match.definitionOrder
+        .map((pairIndex) => {
+          const pair = match.pairs[pairIndex];
+          return `
+            <button
+              type="button"
+              class="${lexisMatchItemClasses({
+                selected: match.selectedDefinition === pairIndex,
+                matched: pair.matched,
+                wrong: match.lastWrong && match.lastWrong.definition === pairIndex,
+              })}"
+              data-tt-match-def="${pairIndex}"
+              aria-pressed="${match.selectedDefinition === pairIndex}"
+              ${pair.matched ? "disabled" : ""}
+            >
+              <span class="lexis-match-text" lang="en">${escapeHtml(pair.definition)}</span>
+              ${pair.matched ? `<span class="lexis-match-mark">${icon("check")}</span>` : ""}
+            </button>
+          `;
+        })
+        .join("");
+
+      const status = match.lastWrong
+        ? `<div class="feedback is-wrong lexis-match-status" role="status">
+            <span class="feedback-icon">${icon("close")}</span>
+            <div>
+              <p class="feedback-title">Не совпало.</p>
+              <p class="feedback-detail">Попробуйте подобрать другое определение. Ошибок: ${match.mistakes}.</p>
+            </div>
+          </div>`
+        : `<p class="lexis-match-help" role="status">${
+            match.selectedWord !== null
+              ? "Теперь выберите подходящее определение."
+              : match.selectedDefinition !== null
+                ? "Теперь выберите подходящее слово."
+                : "Нажмите на слово, затем на его определение."
+          }</p>`;
+
+      return `
+        <div class="lexis-shell">
+          ${lexisBackMarkup()}
+          <div class="quiz-top">
+            <div>
+              <span class="quiz-kicker">Лексика · определения</span>
+              <h3>Сопоставьте слово с определением</h3>
+            </div>
+            <div class="endless-stats" aria-live="polite">
+              <span class="quiz-counter">Найдено: ${match.matchedCount} / ${total}</span>
+              <span class="quiz-counter">Ошибок: ${match.mistakes}</span>
+            </div>
+          </div>
+          <p class="lexis-match-intro">Соедините английское слово с его значением. Сначала выберите слово, затем определение.</p>
+          <div class="lexis-match-grid">
+            <div class="lexis-match-column">
+              <h4>Слова</h4>
+              <div class="lexis-match-list" role="group" aria-label="Слова">${words}</div>
+            </div>
+            <div class="lexis-match-column">
+              <h4>Определения</h4>
+              <div class="lexis-match-list" role="group" aria-label="Определения">${definitions}</div>
+            </div>
+          </div>
+          ${status}
+        </div>
+      `;
+    }
+
+    function lexisBackMarkup() {
+      return `
+        <div class="lexis-back-row">
+          <button type="button" class="text-button" data-tt-action="lexis-hub">
+            ${icon("arrow-left")}
+            К заданиям
+          </button>
+        </div>
+      `;
+    }
+
+    function lexisHubMarkup() {
+      if (!lexisConfig) return "";
+      const hub = lexisConfig.hub || {};
+      const unitLabel = hasUnits ? getUnitLabel() : "";
+      const translationTotal = Math.min(
+        (lexisConfig.translation && lexisConfig.translation.length) || 10,
+        lexisTranslationItems().length
+      );
+      const gapTotal = Math.min(
+        (lexisConfig.gap && lexisConfig.gap.length) || 10,
+        lexisGapItems().length
+      );
+      const matchTotal = Math.min(
+        (lexisConfig.match && lexisConfig.match.pairs) || 5,
+        lexisMatchItems().length
+      );
+      const tasks = [
+        {
+          action: "lexis-translate",
+          icon: "search",
+          label: "Перевод",
+          description: "Выберите правильный русский перевод английского слова.",
+          meta: `${translationTotal} ${pluralizeRu(translationTotal, ["вопрос", "вопроса", "вопросов"])}`,
+        },
+        {
+          action: "lexis-gap",
+          icon: "pencil",
+          label: "Пропуски",
+          description: "Вставьте подходящее слово в академическое предложение.",
+          meta: `${gapTotal} ${pluralizeRu(gapTotal, ["предложение", "предложения", "предложений"])}`,
+        },
+        {
+          action: "lexis-match",
+          icon: "triple",
+          label: "Определения",
+          description: "Соедините английские слова с их определениями.",
+          meta: `${matchTotal} ${pluralizeRu(matchTotal, ["пара", "пары", "пар"])}`,
+        },
+      ];
+
+      return `
+        <div class="lexis-hub">
+          <div class="quiz-top">
+            <div>
+              <span class="quiz-kicker">${escapeHtml(hub.kicker || "Лексика · тренировка")}</span>
+              <h3 id="${id}-lexis-hub-title" tabindex="-1">${escapeHtml(
+                hub.title || "Три способа проверить слова."
+              )}</h3>
+            </div>
+            <span class="quiz-counter">${escapeHtml(unitLabel)}</span>
+          </div>
+          <p class="lexis-hub-lead">${escapeHtml(
+            hub.lead ||
+              "Выберите формат: перевод, пропуск слова в предложении или сопоставление с английским определением."
+          )}</p>
+          <div class="lexis-task-grid">
+            ${tasks
+              .map(
+                (task, index) => `
+                  <article class="lexis-task-card">
+                    <span class="lexis-task-icon">${icon(task.icon)}</span>
+                    <p class="eyebrow">Задание ${index + 1}</p>
+                    <h4>${escapeHtml(task.label)}</h4>
+                    <p>${escapeHtml(task.description)}</p>
+                    <span class="lexis-task-meta">${escapeHtml(task.meta)}</span>
+                    <button type="button" class="btn btn-secondary lexis-task-button" data-tt-action="${task.action}">
+                      Начать
+                      ${icon("arrow-right")}
+                    </button>
+                  </article>
+                `
+              )
+              .join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function goToLexisHub() {
+      resetLexis();
+      renderLexisPanel({ focusStart: true });
+    }
+
+    function renderLexisPanel(options = {}) {
+      const panel = getPanel("lexis");
+      if (!panel || !lexisConfig) return;
+      const lexis = state.lexis || { task: null };
+      if (!lexis.task) {
+        panel.innerHTML = lexisHubMarkup();
+        if (options.focusStart) {
+          focusElement(panel.querySelector(".lexis-task-button"));
+        } else if (options.focusHeading) {
+          focusElement(panel.querySelector("h3"));
+        }
+        return;
+      }
+
+      if (lexis.task === "translation" && lexis.translation) {
+        if (lexis.translation.stage === "playing") {
+          panel.innerHTML = lexisTranslationMarkup();
+          if (options.focusOption) focusElement(panel.querySelector("[data-tt-lexis-option]"));
+          if (options.focusNext) {
+            focusElement(panel.querySelector('[data-tt-action="lexis-translate-next"]'));
+          }
+        } else {
+          panel.innerHTML = lexisTranslationResultMarkup();
+          if (options.focusHeading) focusElement(panel.querySelector("h3"));
+        }
+        return;
+      }
+
+      if (lexis.task === "gap" && lexis.gap) {
+        if (lexis.gap.stage === "playing") {
+          panel.innerHTML = lexisGapMarkup();
+          if (options.focusInput) focusElement(panel.querySelector("[data-tt-lexis-gap-input]"));
+          if (options.focusNext) {
+            focusElement(panel.querySelector('[data-tt-action="lexis-gap-next"]'));
+          }
+        } else {
+          panel.innerHTML = lexisGapResultMarkup();
+          if (options.focusHeading) focusElement(panel.querySelector("h3"));
+        }
+        return;
+      }
+
+      if (lexis.task === "match" && lexis.match) {
+        panel.innerHTML = lexisMatchMarkup();
+        if (options.focusMatch) {
+          focusElement(
+            panel.querySelector("[data-tt-match-word]:not([disabled])") ||
+              panel.querySelector("[data-tt-match-word]")
+          );
+        }
+        if (options.focusHeading) focusElement(panel.querySelector("h3"));
+      }
     }
 
     // ---------------------------------------------------------------------
@@ -1567,6 +2481,24 @@
         return;
       }
 
+      const lexisOptionButton = target.closest("[data-tt-lexis-option]");
+      if (lexisOptionButton) {
+        answerLexisTranslation(Number(lexisOptionButton.dataset.ttLexisOption));
+        return;
+      }
+
+      const matchWord = target.closest("[data-tt-match-word]");
+      if (matchWord) {
+        selectLexisMatchWord(Number(matchWord.dataset.ttMatchWord));
+        return;
+      }
+
+      const matchDefinition = target.closest("[data-tt-match-def]");
+      if (matchDefinition) {
+        selectLexisMatchDefinition(Number(matchDefinition.dataset.ttMatchDef));
+        return;
+      }
+
       const actionButton = target.closest("[data-tt-action]");
       if (actionButton) {
         handleAction(actionButton.dataset.ttAction);
@@ -1619,6 +2551,27 @@
         case "write-next":
           nextWriting();
           break;
+        case "lexis-translate":
+          startLexisTranslation();
+          break;
+        case "lexis-gap":
+          startLexisGap();
+          break;
+        case "lexis-match":
+          startLexisMatch();
+          break;
+        case "lexis-hub":
+          goToLexisHub();
+          break;
+        case "lexis-translate-next":
+          nextLexisTranslation();
+          break;
+        case "lexis-gap-next":
+          nextLexisGap();
+          break;
+        case "lexis-gap-reveal":
+          checkLexisGap(true);
+          break;
         case "reference-clear":
           state.reference.query = "";
           renderReferencePanel({ focusSearch: true, selectionStart: 0 });
@@ -1640,6 +2593,16 @@
         return;
       }
 
+      if (target.matches("[data-tt-lexis-gap-input]")) {
+        if (!state.lexis || !state.lexis.gap || state.lexis.gap.stage !== "playing" || state.lexis.gap.checked) {
+          return;
+        }
+        state.lexis.gap.input = target.value;
+        const error = target.closest(".field")?.querySelector(".tt-write-error");
+        if (error) error.hidden = true;
+        return;
+      }
+
       if (target.matches("[data-tt-reference-search]")) {
         handleReferenceInput(target);
       }
@@ -1647,9 +2610,16 @@
 
     function handleSubmit(event) {
       const form = event.target;
-      if (!(form instanceof HTMLFormElement) || !form.matches("[data-tt-writing-form]")) return;
-      event.preventDefault();
-      checkWriting(false);
+      if (!(form instanceof HTMLFormElement)) return;
+      if (form.matches("[data-tt-writing-form]")) {
+        event.preventDefault();
+        checkWriting(false);
+        return;
+      }
+      if (form.matches("[data-tt-lexis-gap-form]")) {
+        event.preventDefault();
+        checkLexisGap(false);
+      }
     }
 
     function handleKeydown(event) {
@@ -1712,6 +2682,22 @@
           }
         }
       }
+
+      if (
+        state.mode === "lexis" &&
+        state.lexis &&
+        state.lexis.task === "translation" &&
+        state.lexis.translation &&
+        state.lexis.translation.stage === "playing" &&
+        /^[1-4]$/.test(event.key)
+      ) {
+        const question = currentLexisTranslationQuestion();
+        const optionIndex = Number(event.key) - 1;
+        if (question && !question.answered && optionIndex < question.options.length) {
+          event.preventDefault();
+          answerLexisTranslation(optionIndex);
+        }
+      }
     }
 
     function handleStorage(event) {
@@ -1725,6 +2711,7 @@
         }
         if (parsed.unit && unitKeys.includes(parsed.unit)) state.unit = parsed.unit;
         if (parsed.mode && modeKeys.includes(parsed.mode)) state.mode = parsed.mode;
+        resetLexis();
         state.quizBest = sanitizeBestMap(parsed.quizBest, unitKeys, quizLength);
         state.writeBest = sanitizeBestMap(parsed.writeBest, unitKeys, writingLength);
         syncUnitsUI();
@@ -1751,6 +2738,7 @@
       resetCardsState();
       resetQuiz();
       resetWriting();
+      resetLexis();
       renderModes();
       renderUnits();
       startCardSession("learn");
