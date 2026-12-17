@@ -24,6 +24,7 @@ async function seedStorage(page, overrides) {
     writeStreakBest: {},
     errorData: {},
     errorFormat: "write",
+    errorTargets: { part1: 10, part2: 10, all: 10 },
     ...overrides,
   };
   await page.evaluate(
@@ -467,7 +468,7 @@ test("errors chain in 3-forms format restarts on a mistake and removes a word af
     );
     if (index === 9) {
       await expect(page.locator("#panel-errors .writing-chain-note")).toContainText(
-        "10 правильных подряд"
+        "Порог снятия достигнут"
       );
     }
     await page.locator('#panel-errors [data-action="errors-next"]').click();
@@ -495,6 +496,63 @@ test("errors chain in 3-forms format restarts on a mistake and removes a word af
     "Рекорд цепочки: 10"
   );
   expect(errors).toEqual([]);
+});
+
+test("errors chain removes words after a custom threshold", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await seedStorage(page, {
+    mode: "errors",
+    errorData: {
+      part1: { ran: true, numbers: [3], best: 0, streaks: {} },
+    },
+    errorTargets: { part1: 10, part2: 10, all: 10 },
+  });
+  await expect(page.locator("#error-target")).toHaveValue("10");
+  await page.locator("#error-target").fill("3");
+  await page.locator("#error-target").press("Enter");
+  await expect(page.locator("#error-target")).toHaveValue("3");
+
+  const storedBefore = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    STORAGE_KEY
+  );
+  expect(storedBefore.errorTargets.part1).toBe(3);
+
+  await page.locator('#panel-errors [data-action="errors-start-chain"]').click();
+  await expect(page.locator("#panel-errors .endless-stats")).toContainText("Подряд: 0 / 3");
+
+  for (let index = 0; index < 3; index += 1) {
+    const verb = await verbFromPrompt(page, "#panel-errors");
+    await fillWritingForms(page, verb, "error");
+    await page.locator('#panel-errors button[type="submit"]').click();
+    await expect(page.locator("#panel-errors .feedback-title")).toContainText(
+      "Все три формы верны"
+    );
+    await expect(page.locator("#panel-errors .endless-stats")).toContainText(
+      `Подряд: ${index + 1} / 3`
+    );
+    if (index === 2) {
+      await expect(page.locator("#panel-errors .writing-chain-note")).toContainText(
+        "Порог снятия достигнут"
+      );
+    }
+    await page.locator('#panel-errors [data-action="errors-next"]').click();
+  }
+
+  await expect(page.locator("#errors-chain-result-title")).toHaveText("Все ошибки разобраны.");
+  const storedAfter = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    STORAGE_KEY
+  );
+  expect(storedAfter.errorData.part1.numbers).toEqual([]);
+  expect(storedAfter.errorData.part1.best).toBe(3);
+  expect(storedAfter.errorTargets.part1).toBe(3);
+
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.locator("#error-target")).toHaveValue("3");
+  await expect(page.locator("#panel-errors .practice-best")).toContainText(
+    "Ошибок нет — цепочка разобрана"
+  );
 });
 
 test("errors pass and chain follow the selected range", async ({ page }) => {

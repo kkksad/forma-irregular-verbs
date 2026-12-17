@@ -33,6 +33,9 @@
     { key: "pp", label: "Participle II", trKey: "ppTr" },
   ];
   const ERROR_FORMATS = ["write", "triples"];
+  const ERROR_TARGET_DEFAULT = 10;
+  const ERROR_TARGET_MIN = 1;
+  const ERROR_TARGET_MAX = 99;
   const VERB_BY_NUMBER = new Map(VERBS.map((verb) => [verb.number, verb]));
 
   const RANGE_META = {
@@ -75,7 +78,7 @@
     },
     errors: {
       label: "Ошибки",
-      hint: "1 полный прогон выбранного блока → цепочка ошибок; слово уходит после 10 правильных подряд.",
+      hint: "1 полный прогон выбранного блока → цепочка ошибок; порог снятия настраивается.",
     },
     dictionary: {
       label: "Словарь",
@@ -117,6 +120,25 @@
     return result;
   }
 
+  function sanitizeErrorTarget(value) {
+    const target = Number(value);
+    return Number.isInteger(target) &&
+      target >= ERROR_TARGET_MIN &&
+      target <= ERROR_TARGET_MAX
+      ? target
+      : ERROR_TARGET_DEFAULT;
+  }
+
+  function sanitizeErrorTargets(value) {
+    const result = {};
+    for (const range of RANGE_KEYS) {
+      result[range] = sanitizeErrorTarget(
+        value && typeof value === "object" ? value[range] : undefined
+      );
+    }
+    return result;
+  }
+
   function sanitizeErrorData(value) {
     if (!value || typeof value !== "object") return {};
     const result = {};
@@ -138,7 +160,10 @@
         for (const number of numbers) {
           const raw = entry.streaks[number] ?? entry.streaks[String(number)];
           if (typeof raw === "number" && Number.isFinite(raw)) {
-            streaks[number] = Math.max(0, Math.min(10, Math.round(raw)));
+            streaks[number] = Math.max(
+              0,
+              Math.min(ERROR_TARGET_MAX, Math.round(raw))
+            );
           }
         }
       }
@@ -165,6 +190,7 @@
       writeStreakBest: {},
       errorData: {},
       errorFormat: "write",
+      errorTargets: sanitizeErrorTargets({}),
     };
 
     try {
@@ -189,6 +215,7 @@
         errorFormat: ERROR_FORMATS.includes(parsed.errorFormat)
           ? parsed.errorFormat
           : fallback.errorFormat,
+        errorTargets: sanitizeErrorTargets(parsed.errorTargets),
       };
     } catch (error) {
       return fallback;
@@ -208,6 +235,7 @@
     writeStreakBest: persisted.writeStreakBest,
     errorData: persisted.errorData,
     errorFormat: persisted.errorFormat,
+    errorTargets: persisted.errorTargets,
     study: null,
     quiz: null,
     triples: null,
@@ -234,6 +262,7 @@
           writeStreakBest: state.writeStreakBest,
           errorData: state.errorData,
           errorFormat: state.errorFormat,
+          errorTargets: state.errorTargets,
         })
       );
     } catch (error) {
@@ -2747,6 +2776,46 @@
     return state.errorData[state.range] || null;
   }
 
+  function currentErrorTarget() {
+    return sanitizeErrorTarget(state.errorTargets && state.errorTargets[state.range]);
+  }
+
+  function setErrorTarget(value, input) {
+    const raw = typeof value === "string" ? value.trim() : value;
+    const target = Number(raw);
+    if (
+      raw === "" ||
+      !Number.isInteger(target) ||
+      target < ERROR_TARGET_MIN ||
+      target > ERROR_TARGET_MAX
+    ) {
+      showToast(`Введите число от ${ERROR_TARGET_MIN} до ${ERROR_TARGET_MAX}`);
+      if (input) {
+        input.focus();
+        input.select();
+      }
+      return false;
+    }
+
+    state.errorTargets[state.range] = target;
+    const data = errorRangeData();
+    if (data) {
+      const removed = data.numbers.filter(
+        (number) => (data.streaks?.[number] || 0) >= target
+      );
+      if (removed.length) {
+        data.numbers = data.numbers.filter(
+          (number) => (data.streaks?.[number] || 0) < target
+        );
+        for (const number of removed) delete data.streaks?.[number];
+      }
+    }
+    persistState();
+    renderErrors({ focusTarget: true });
+    announce(`Порог снятия: ${target} правильных ответов подряд.`);
+    return true;
+  }
+
   function startErrorDiagnostic() {
     const queue = shuffle(getRangeNumbers(state.range));
     state.errors = {
@@ -2834,6 +2903,7 @@
     const format = ERROR_FORMATS.includes(state.errorFormat)
       ? state.errorFormat
       : "write";
+    const target = currentErrorTarget();
     const status = hasRun
       ? errorCount > 0
         ? `Ошибок в цепочке: <strong>${errorCount}</strong>`
@@ -2864,7 +2934,7 @@
         <div class="practice-copy">
           <p class="eyebrow">Ошибки · цепочка</p>
           <h3>Сначала прогон, потом цепочка ошибок.</h3>
-          <p class="practice-lead">Пройдите все ${pluralizeVerbs(range.count)} ${rangePhrase} один раз: выберите формат — вписать формы или выбрать три из шести. Слова, где ошиблись, попадут в отдельную цепочку. Она идёт по кругу, пока не разберутся ошибки. Слово уходит из цепочки после 10 правильных ответов подряд, а первые слова за счёт возвратов к началу могут уйти раньше.</p>
+          <p class="practice-lead">Пройдите все ${pluralizeVerbs(range.count)} ${rangePhrase} один раз: выберите формат — вписать формы или выбрать три из шести. Слова, где ошиблись, попадут в отдельную цепочку. Она идёт по кругу, пока не разберутся ошибки. Слово уходит из цепочки после заданного числа правильных ответов подряд — порог настраивается ниже; первые слова за счёт возвратов к началу могут уйти раньше.</p>
           <div class="practice-chips">
             <span class="practice-chip">${icon("spark")} ${escapeHtml(blockLabel)}</span>
             <span class="practice-chip">${icon("spark")} 1 полный прогон</span>
@@ -2879,6 +2949,23 @@
               3 формы
             </button>
           </div>
+          <form class="error-target-form" id="error-target-form">
+            <label class="error-target-label" for="error-target">Убирать слово после</label>
+            <input
+              class="error-target-input"
+              id="error-target"
+              name="errorTarget"
+              type="number"
+              inputmode="numeric"
+              min="${ERROR_TARGET_MIN}"
+              max="${ERROR_TARGET_MAX}"
+              step="1"
+              value="${target}"
+              required
+            >
+            <span class="error-target-hint">правильных подряд</span>
+            <button type="submit" class="error-target-submit">ОК</button>
+          </form>
           <div class="writing-bests">
             <div class="practice-best ${hasRun ? "" : "is-empty"}">
               ${icon(hasRun ? "check-circle" : "spark")}
@@ -2926,6 +3013,7 @@
     const allCorrect = session.infOk && session.pastOk && session.ppOk;
     const chainBroken = isChain && checked && !allCorrect;
     const data = errorRangeData();
+    const target = currentErrorTarget();
     const wordStreak = isChain && data ? data.streaks?.[verb.number] || 0 : 0;
     const progress = isChain
       ? 0
@@ -2975,7 +3063,7 @@
               chainBroken
                 ? '<p class="writing-chain-note">Цепочка прервана — следующее слово будет первым.</p>'
                 : session.mastered
-                  ? '<p class="writing-chain-note">10 правильных подряд — слово убрано из цепочки.</p>'
+                  ? '<p class="writing-chain-note">Порог снятия достигнут — слово убрано из цепочки.</p>'
                   : ""
             }
           </div>
@@ -3022,7 +3110,7 @@
               ? `<div class="endless-stats" aria-label="Статистика цепочки ошибок" aria-live="polite">
                   <span class="quiz-counter">Цепочка: ${session.streak}</span>
                   <span class="quiz-counter">Рекорд: ${session.bestStreak}</span>
-                  <span class="quiz-counter">Подряд: ${wordStreak} / 10</span>
+                  <span class="quiz-counter">Подряд: ${wordStreak} / ${target}</span>
                 </div>`
               : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
           }
@@ -3133,6 +3221,7 @@
     const checked = session.checked;
     const selected = session.selected;
     const data = errorRangeData();
+    const target = currentErrorTarget();
     const wordStreak = isChain && data ? data.streaks?.[verb.number] || 0 : 0;
     const chainBroken = isChain && checked && !session.currentCorrect;
     const progress = isChain
@@ -3199,7 +3288,7 @@
               chainBroken
                 ? '<p class="writing-chain-note">Цепочка прервана — следующее слово будет первым.</p>'
                 : session.mastered
-                  ? '<p class="writing-chain-note">10 правильных подряд — слово убрано из цепочки.</p>'
+                  ? '<p class="writing-chain-note">Порог снятия достигнут — слово убрано из цепочки.</p>'
                   : ""
             }
           </div>
@@ -3249,7 +3338,7 @@
               ? `<div class="endless-stats" aria-label="Статистика цепочки ошибок" aria-live="polite">
                   <span class="quiz-counter">Цепочка: ${session.streak}</span>
                   <span class="quiz-counter">Рекорд: ${session.bestStreak}</span>
-                  <span class="quiz-counter">Подряд: ${wordStreak} / 10</span>
+                  <span class="quiz-counter">Подряд: ${wordStreak} / ${target}</span>
                 </div>`
               : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
           }
@@ -3345,8 +3434,9 @@
         if (data) {
           data.streaks = data.streaks || {};
           const wordStreak = (data.streaks[verb.number] || 0) + 1;
-          data.streaks[verb.number] = Math.min(10, wordStreak);
-          if (wordStreak >= 10) {
+          const target = currentErrorTarget();
+          data.streaks[verb.number] = Math.min(ERROR_TARGET_MAX, wordStreak);
+          if (wordStreak >= target) {
             data.numbers = data.numbers.filter((number) => number !== verb.number);
             session.mastered = true;
           }
@@ -3579,6 +3669,8 @@
         focusAfterRender(
           `#panel-errors .error-format-button[data-format="${options.focusFormat}"]`
         );
+      } else if (options.focusTarget) {
+        focusAfterRender("#panel-errors #error-target");
       }
       return;
     }
@@ -4128,6 +4220,12 @@
     if (form.id === "errors-form") {
       event.preventDefault();
       finishErrorCheck(false);
+      return;
+    }
+    if (form.id === "error-target-form") {
+      event.preventDefault();
+      const input = form.querySelector("#error-target");
+      setErrorTarget(input ? input.value : "", input);
     }
   }
 
@@ -4276,6 +4374,7 @@
       state.writeStreakBest = fresh.writeStreakBest;
       state.errorData = fresh.errorData;
       state.errorFormat = fresh.errorFormat;
+      state.errorTargets = fresh.errorTargets;
       resetErrors();
       syncFlashcardFlip();
       renderAll();

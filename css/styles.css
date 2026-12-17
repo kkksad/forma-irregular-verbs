@@ -6004,3 +6004,59 @@ body[data-trainer="past"] .header-actions {
   background: var(--ink);
   border-color: var(--ink);
 }
+
+.error-target-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.error-target-label {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.error-target-input {
+  width: 64px;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.error-target-input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.error-target-hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.error-target-submit {
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.error-target-submit:hover {
+  border-color: var(--ink);
+  background: var(--paper);
+}
