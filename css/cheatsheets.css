@@ -239,6 +239,22 @@ a {
   border-color: var(--acid);
 }
 
+.mini-page-link {
+  display: inline-flex;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+
+.mini-page-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
 .screen-note {
   display: flex;
   align-items: center;

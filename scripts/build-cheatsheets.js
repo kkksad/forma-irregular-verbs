@@ -10,6 +10,7 @@ const { pathToFileURL } = require("url");
 
 const ROOT = path.resolve(__dirname, "..");
 const HTML_PATH = path.join(ROOT, "cheatsheets.html");
+const MINI_HTML_PATH = path.join(ROOT, "mini-cheatsheet.html");
 const PDF_DIR = path.join(ROOT, "docs", "cheatsheets");
 
 function escapeHtml(value) {
@@ -278,7 +279,7 @@ function buildHtml(sections) {
       <a href="#past-1">Past Tenses</a>
     </nav>
     <div class="toolbar-actions">
-      <a class="toolbar-pdf" href="docs/cheatsheets/forma-all-cheatsheets.pdf">PDF</a>
+      <a class="toolbar-pdf" href="docs/cheatsheets/forma-mini-cheatsheet.pdf">Мини PDF</a>
       <button class="toolbar-print" type="button" data-print>Печать</button>
     </div>
   </header>
@@ -288,17 +289,19 @@ function buildHtml(sections) {
       <div class="screen-intro-copy">
         <p class="eyebrow">FORMA · печать</p>
         <h1>Шпоры для печати</h1>
-        <p class="screen-lead">Пять страниц A4: 88 неправильных глаголов, Academic English и Past Tenses. Печатайте без полей и с включённым фоном — или скачайте готовые PDF.</p>
+        <p class="screen-lead">Мини-шпора на одной странице A4 landscape или подробные листы на пять страниц: 88 неправильных глаголов, Academic English и Past Tenses. Печатайте без полей и с включённым фоном — или скачайте готовые PDF.</p>
         <div class="pdf-list" aria-label="Скачать PDF">
-          <a class="pdf-link pdf-link-primary" href="docs/cheatsheets/forma-all-cheatsheets.pdf">Все шпоры · PDF</a>
+          <a class="pdf-link pdf-link-primary" href="docs/cheatsheets/forma-mini-cheatsheet.pdf">Мини-шпора · 1 стр.</a>
+          <a class="pdf-link" href="docs/cheatsheets/forma-all-cheatsheets.pdf">Все шпоры · 5 стр.</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-irregular-verbs.pdf">Irregular verbs</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-academic-english.pdf">Academic English</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-past-tenses.pdf">Past Tenses</a>
         </div>
+        <a class="mini-page-link" href="mini-cheatsheet.html">Открыть мини-шпору на странице ↗</a>
       </div>
       <div class="screen-note">
         <span class="screen-note-mark">A4</span>
-        <span>5 страниц<br>чёрный текст · акценты</span>
+        <span>1 или 5 страниц<br>A4 · акценты</span>
       </div>
     </div>
 
@@ -313,6 +316,146 @@ function buildHtml(sections) {
           if (sheet.dataset.group !== only) sheet.remove();
         });
       }
+      const printButton = document.querySelector("[data-print]");
+      if (printButton) printButton.addEventListener("click", () => window.print());
+    })();
+  </script>
+</body>
+</html>
+`;
+}
+
+function miniIrregularEntry(verb) {
+  return `<div class="mini-iv-entry">
+    <span class="mini-iv-num">${verb.number}</span>
+    <span class="mini-iv-forms"><strong>${escapeHtml(verb.inf)}</strong><span class="sep"> — </span>${escapeHtml(verb.past)}<span class="sep"> — </span>${escapeHtml(verb.pp)}</span>
+    <span class="mini-iv-ru">${escapeHtml(verb.translation)}</span>
+  </div>`;
+}
+
+function miniAcademicEntry(card) {
+  return `<div class="mini-ac-entry">
+    <div class="mini-ac-line">
+      <strong class="mini-ac-word">${escapeHtml(card.front)}</strong>
+      <span class="mini-ac-ru">${escapeHtml(card.answer2)}</span>
+    </div>
+    <p class="mini-ac-def">${escapeHtml(card.answer)}</p>
+    <p class="mini-ac-example">${escapeHtml(card.example)}</p>
+  </div>`;
+}
+
+function miniPastRule(rule) {
+  const points = rule.points.map((point) => `<li>${escapeHtml(point)}</li>`).join("");
+  return `<article class="mini-past-rule">
+    <div class="mini-past-rule-head">
+      <h3 class="mini-past-name">${escapeHtml(rule.front)}</h3>
+      <span class="mini-past-formula">${escapeHtml(rule.answer)}</span>
+    </div>
+    <p class="mini-past-use">${escapeHtml(rule.answer2)}</p>
+    <ul class="mini-past-points">${points}</ul>
+    <p class="mini-past-example">${escapeHtml(rule.example)}</p>
+  </article>`;
+}
+
+function miniColumn(items, render) {
+  return `<div class="mini-col">${items.map(render).join("")}</div>`;
+}
+
+function buildMiniHtml({ verbs, academic, past }) {
+  const part1 = verbs.filter((verb) => verb.part === "part1");
+  const part2 = verbs.filter((verb) => verb.part === "part2");
+  const part1Columns = splitColumns(part1, 2)
+    .map((column) => miniColumn(column, miniIrregularEntry))
+    .join("");
+  const part2Columns = splitColumns(part2, 2)
+    .map((column) => miniColumn(column, miniIrregularEntry))
+    .join("");
+  const academicCards = academic.cards.items;
+  const unit1 = academicCards.filter((card) => card.unit === "unit1");
+  const unit3 = academicCards.filter((card) => card.unit === "unit3");
+  const academicColumns = [
+    ...splitColumns(unit1, 2),
+    ...splitColumns(unit3, 2),
+  ]
+    .map((column) => miniColumn(column, miniAcademicEntry))
+    .join("");
+  const pastRules = past.cards.items;
+
+  return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe5">
+  <title>Мини-шпора — FORMA</title>
+  <meta name="description" content="Мини-шпора FORMA на одной странице A4 landscape: 88 неправильных глаголов, 39 слов Academic English и 5 правил Past Tenses.">
+  <link rel="canonical" href="https://forma-irregular-verbs.vercel.app/mini-cheatsheet">
+  <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/cheatsheets.css">
+  <link rel="stylesheet" href="css/mini-cheatsheet.css">
+</head>
+<body class="mini-page">
+  <header class="print-toolbar screen-only">
+    <a class="toolbar-brand" href="index.html" aria-label="FORMA — на главную">
+      ${brandMark()}
+      <span class="toolbar-brand-word">forma</span>
+    </a>
+    <a class="mini-back-link" href="cheatsheets.html">← Все шпоры</a>
+    <div class="toolbar-actions">
+      <a class="toolbar-pdf" href="docs/cheatsheets/forma-mini-cheatsheet.pdf">PDF</a>
+      <button class="toolbar-print" type="button" data-print>Печать</button>
+    </div>
+  </header>
+
+  <main>
+    <p class="mini-screen-note screen-only">Одна страница A4 landscape: 88 глаголов, 39 академических слов и 5 правил. Печатайте горизонтально, без полей и с включённым фоном.</p>
+    <div class="mini-wrap">
+      <article class="mini-sheet" aria-labelledby="mini-title">
+        <header class="mini-head">
+          <div class="mini-head-left">
+            ${brandMark()}
+            <div class="mini-title-block">
+              <h1 class="mini-title" id="mini-title">Мини-шпора</h1>
+              <span class="mini-title-kicker">FORMA</span>
+            </div>
+          </div>
+          <div class="mini-head-meta">88 irregular verbs<br>39 academic cards · 5 past rules</div>
+        </header>
+
+        <section class="mini-section" aria-labelledby="mini-irregular-title">
+          <div class="mini-section-head">
+            <h2 id="mini-irregular-title">Irregular verbs</h2>
+            <span class="mini-section-meta">88 · 1–40 / 81–129</span>
+          </div>
+          <div class="mini-iv-grid">${part1Columns}${part2Columns}</div>
+        </section>
+
+        <section class="mini-section" aria-labelledby="mini-academic-title">
+          <div class="mini-section-head">
+            <h2 id="mini-academic-title">Academic English</h2>
+            <span class="mini-section-meta">39 · Unit 1 + Unit 3</span>
+          </div>
+          <div class="mini-ac-grid">${academicColumns}</div>
+        </section>
+
+        <section class="mini-section" aria-labelledby="mini-past-title">
+          <div class="mini-section-head">
+            <h2 id="mini-past-title">Past Tenses</h2>
+            <span class="mini-section-meta">5 · формулы, маркеры, примеры</span>
+          </div>
+          <div class="mini-past-grid">${pastRules.map(miniPastRule).join("")}</div>
+        </section>
+
+        <footer class="mini-foot">
+          <span>FORMA · forma-irregular-verbs.vercel.app</span>
+          <span>A4 landscape · 1 страница</span>
+        </footer>
+      </article>
+    </div>
+  </main>
+
+  <script>
+    (() => {
       const printButton = document.querySelector("[data-print]");
       if (printButton) printButton.addEventListener("click", () => window.print());
     })();
@@ -355,14 +498,42 @@ async function buildPdfs() {
   }
 }
 
+async function buildMiniPdf() {
+  const { chromium } = require("@playwright/test");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(pathToFileURL(MINI_HTML_PATH).href, { waitUntil: "load" });
+    await page.evaluate(() => document.fonts.ready);
+    await page.emulateMedia({ media: "print" });
+    await page.pdf({
+      path: path.join(PDF_DIR, "forma-mini-cheatsheet.pdf"),
+      format: "A4",
+      printBackground: true,
+      preferCSSPageSize: true,
+      margin: { top: "0", right: "0", bottom: "0", left: "0" },
+    });
+    await page.close();
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   const { sections, counts } = buildSections();
   fs.writeFileSync(HTML_PATH, buildHtml(sections), "utf8");
+  const miniData = {
+    verbs: loadVerbs(),
+    academic: loadTrainerConfig("js/trainer-academic.js"),
+    past: loadTrainerConfig("js/trainer-past.js"),
+  };
+  fs.writeFileSync(MINI_HTML_PATH, buildMiniHtml(miniData), "utf8");
   console.log(
-    `cheatsheets.html: ${counts.verbs} verbs, ${counts.academic} academic cards, ${counts.past} past rules`
+    `cheatsheets.html + mini-cheatsheet.html: ${counts.verbs} verbs, ${counts.academic} academic cards, ${counts.past} past rules`
   );
   if (!process.argv.includes("--no-pdf")) {
     await buildPdfs();
+    await buildMiniPdf();
     console.log(`PDFs written to ${path.relative(ROOT, PDF_DIR)}/`);
   }
 }

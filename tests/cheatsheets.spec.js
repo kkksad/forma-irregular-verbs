@@ -31,7 +31,7 @@ test("print cheat sheets include all datasets, PDF files and print controls", as
   const hrefs = await page
     .locator(".pdf-list a")
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs).toHaveLength(4);
+  expect(hrefs).toHaveLength(5);
   for (const href of hrefs) {
     const response = await page.request.get(`/${href}`);
     expect(response.ok()).toBeTruthy();
@@ -44,6 +44,37 @@ test("print cheat sheets include all datasets, PDF files and print controls", as
 
   await page.goto("/", { waitUntil: "networkidle" });
   await expect(page.locator('.site-footer a[href="cheatsheets.html"]')).toBeVisible();
+});
+
+test("mini cheat sheet keeps all three datasets on one landscape page", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/mini-cheatsheet.html", { waitUntil: "networkidle" });
+
+  await expect(page).toHaveTitle(/Мини-шпора/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Мини-шпора");
+  await expect(page.locator(".mini-iv-entry")).toHaveCount(88);
+  await expect(page.locator(".mini-ac-entry")).toHaveCount(39);
+  await expect(page.locator(".mini-past-rule")).toHaveCount(5);
+
+  const fit = await page.locator(".mini-sheet").evaluate((sheet) => ({
+    scrollHeight: sheet.scrollHeight,
+    clientHeight: sheet.clientHeight,
+  }));
+  expect(fit.scrollHeight).toBeLessThanOrEqual(fit.clientHeight + 2);
+
+  const response = await page.request.get(
+    "/docs/cheatsheets/forma-mini-cheatsheet.pdf"
+  );
+  expect(response.ok()).toBeTruthy();
+  expect(response.headers()["content-type"]).toContain("pdf");
+
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".print-toolbar")).toBeHidden();
+  await expect(page.locator(".mini-screen-note")).toBeHidden();
+  expect(errors).toEqual([]);
 });
 
 test("individual sheet filter and print mode hide screen chrome", async ({ page }) => {

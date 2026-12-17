@@ -1,0 +1,363 @@
+/* ==========================================================================
+   FORMA — one-page landscape mini cheat sheet
+   ========================================================================== */
+:root {
+  --ink: #171b14;
+  --muted: #5f6658;
+  --muted-soft: #8b907f;
+  --paper: #fffdf8;
+  --canvas: #e9e4d7;
+  --line: rgba(23, 27, 20, 0.16);
+  --line-soft: rgba(23, 27, 20, 0.085);
+  --acid: #dff266;
+  --orange: #ff6a3d;
+  --orange-ink: #b6421b;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Prata", "Times New Roman", Georgia, serif;
+}
+
+body.mini-page {
+  margin: 0;
+  background: var(--canvas);
+  font-family: var(--font-sans);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body.mini-page a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.mini-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 297mm;
+  height: 210mm;
+  margin: 0 auto 28px;
+  padding: 5mm 7mm 4mm;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 2mm;
+  box-shadow: 0 24px 60px -34px rgba(23, 27, 20, 0.42);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding-bottom: 1.7mm;
+  border-bottom: 0.2mm solid var(--line);
+}
+
+.mini-head-left {
+  display: flex;
+  align-items: center;
+  gap: 2.4mm;
+}
+
+.mini-head-left .sheet-mark {
+  width: 6.4mm;
+  height: 6.4mm;
+}
+
+.mini-title-block {
+  display: flex;
+  align-items: baseline;
+  gap: 2mm;
+}
+
+.mini-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15pt;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.mini-title-kicker {
+  color: var(--muted);
+  font-size: 5.2pt;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.mini-head-meta {
+  color: var(--muted);
+  font-size: 5.2pt;
+  font-weight: 750;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.mini-section {
+  flex: none;
+  margin-top: 1.8mm;
+}
+
+.mini-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3mm;
+  margin-bottom: 0.9mm;
+  padding-bottom: 0.55mm;
+  border-bottom: 0.15mm solid var(--line-soft);
+}
+
+.mini-section-head h2 {
+  margin: 0;
+  font-size: 6.4pt;
+  font-weight: 850;
+  letter-spacing: 0.09em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.mini-section-meta {
+  color: var(--muted);
+  font-size: 5.1pt;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Irregular verbs ---------------------------------------------------------- */
+.mini-iv-grid,
+.mini-ac-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 3mm;
+}
+
+.mini-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mini-iv-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65mm;
+  padding: 0.19mm 0;
+  border-bottom: 0.1mm solid var(--line-soft);
+  line-height: 1.2;
+}
+
+.mini-iv-num {
+  flex: none;
+  color: var(--orange-ink);
+  font-size: 4.65pt;
+  font-weight: 850;
+}
+
+.mini-iv-forms {
+  flex: none;
+  font-size: 5.05pt;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.mini-iv-forms strong {
+  font-weight: 850;
+}
+
+.mini-iv-forms .sep {
+  color: var(--muted-soft);
+}
+
+.mini-iv-ru {
+  color: var(--muted);
+  font-size: 4.55pt;
+  line-height: 1.15;
+}
+
+/* Academic English --------------------------------------------------------- */
+.mini-ac-entry {
+  padding: 0.45mm 0;
+  border-bottom: 0.1mm solid var(--line-soft);
+  line-height: 1.18;
+}
+
+.mini-ac-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25mm 0.9mm;
+}
+
+.mini-ac-word {
+  font-size: 5.2pt;
+  font-weight: 850;
+}
+
+.mini-ac-ru {
+  color: var(--muted);
+  font-size: 4.55pt;
+}
+
+.mini-ac-def {
+  margin: 0.15mm 0 0;
+  color: var(--ink);
+  font-size: 4.6pt;
+  line-height: 1.18;
+}
+
+.mini-ac-example {
+  margin: 0.1mm 0 0;
+  color: var(--muted);
+  font-size: 4.15pt;
+  font-style: italic;
+  line-height: 1.15;
+}
+
+/* Past Tenses -------------------------------------------------------------- */
+.mini-past-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 2.2mm;
+}
+
+.mini-past-rule {
+  padding: 1mm 1.15mm;
+  background: rgba(255, 255, 255, 0.42);
+  border: 0.15mm solid var(--line);
+  border-radius: 1.5mm;
+}
+
+.mini-past-rule-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1.2mm;
+}
+
+.mini-past-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 6.6pt;
+  font-weight: 400;
+  line-height: 1.05;
+}
+
+.mini-past-formula {
+  flex: none;
+  padding: 0.35mm 1.1mm;
+  color: var(--ink);
+  background: var(--acid);
+  border-radius: 999px;
+  font-size: 4.5pt;
+  font-weight: 850;
+  line-height: 1.25;
+}
+
+.mini-past-use {
+  margin: 0.55mm 0 0.65mm;
+  color: var(--muted);
+  font-size: 4.6pt;
+  line-height: 1.2;
+}
+
+.mini-past-points {
+  display: grid;
+  gap: 0.15mm;
+  margin: 0;
+  padding-left: 2mm;
+  font-size: 4.35pt;
+  line-height: 1.2;
+}
+
+.mini-past-example {
+  margin: 0.65mm 0 0;
+  color: var(--muted);
+  font-size: 4.45pt;
+  font-style: italic;
+  line-height: 1.2;
+}
+
+.mini-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  margin-top: auto;
+  padding-top: 0.9mm;
+  color: var(--muted);
+  border-top: 0.15mm solid var(--line);
+  font-size: 4.7pt;
+  line-height: 1.15;
+}
+
+/* Screen chrome ------------------------------------------------------------ */
+.mini-back-link {
+  padding: 8px 10px;
+  color: var(--muted);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.mini-back-link:hover {
+  color: var(--ink);
+  background: rgba(255, 253, 248, 0.8);
+}
+
+.mini-screen-note {
+  width: 297mm;
+  margin: 18px auto 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mini-wrap {
+  overflow-x: auto;
+  padding: 0 0 40px;
+}
+
+/* Print -------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+
+  html,
+  body.mini-page {
+    background: #fff;
+  }
+
+  .mini-wrap {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .mini-sheet {
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* Small screens: keep the printable page intact and let it scroll ---------- */
+@media screen and (max-width: 1180px) {
+  .mini-screen-note {
+    width: auto;
+    margin: 16px 14px 12px;
+  }
+
+  .mini-wrap {
+    padding: 0 14px 28px;
+  }
+
+  .mini-sheet {
+    margin-bottom: 18px;
+  }
+}
