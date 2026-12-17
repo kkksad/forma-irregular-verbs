@@ -21,6 +21,7 @@ async function seedStorage(page, overrides) {
     tripleBest: {},
     tripleStreakBest: {},
     writeBest: {},
+    writeStreakBest: {},
     ...overrides,
   };
   await page.evaluate(
@@ -43,6 +44,21 @@ async function verbFromPrompt(page) {
       translation: verb.translation,
     };
   }, translation);
+}
+
+async function startEndlessWriting(page) {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator("#tab-write").click();
+  await expect(page.locator('#panel-write [data-action="write-start-endless"]')).toBeVisible();
+  await page.locator('#panel-write [data-action="write-start-endless"]').click();
+  await expect(page.locator("#write-inf")).toBeVisible();
+  await expect(page.locator("#panel-write .endless-stats")).toBeVisible();
+}
+
+async function fillWritingForms(page, verb) {
+  await page.locator("#write-inf").fill(verb.inf);
+  await page.locator("#write-past").fill(verb.past);
+  await page.locator("#write-pp").fill(verb.pp);
 }
 
 test("loads the complete 88-verb dataset and core UI", async ({ page }) => {
@@ -221,6 +237,75 @@ test("writing validation, Russian-only prompt, normalization and reveal", async 
   expect(errors).toEqual([]);
 });
 
+test("endless writing keeps going past ten, stores the best streak and offers a summary", async ({ page }) => {
+  const errors = collectErrors(page);
+  await startEndlessWriting(page);
+
+  await expect(page.locator("#panel-write .quiz-progress")).toHaveCount(0);
+  await expect(page.locator("#panel-write .quiz-kicker")).toContainText("Бесконечный");
+
+  for (let index = 0; index < 11; index += 1) {
+    const verb = await verbFromPrompt(page);
+    expect(verb).not.toBeNull();
+    await fillWritingForms(page, verb);
+    await page.locator("#write-check").click();
+    await expect(page.locator("#panel-write .writing-feedback")).toContainText("Все три формы верны");
+    if (index < 10) {
+      await page.locator('[data-action="write-next"]').click();
+      await expect(page.locator("#write-inf")).toBeVisible();
+      await expect(page.locator("#writing-result-title")).toHaveCount(0);
+    }
+  }
+
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Серия: 11");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Верно: 11 / 11");
+  await page.locator('#panel-write [data-action="write-stop"]').click();
+  await expect(page.locator("#writing-endless-result-title")).toHaveText("Сильная сессия.");
+  await expect(page.locator("#panel-write .result-score strong")).toHaveText("11");
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  expect(stored.writeStreakBest.part1).toBe(11);
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.locator("#panel-write .practice-start")).toBeVisible();
+  await expect(page.locator("#panel-write .endless-best")).toContainText("Лучшая серия: 11");
+  expect(errors).toEqual([]);
+});
+
+test("endless writing shows a live error list and a final list of mistakes", async ({ page }) => {
+  const errors = collectErrors(page);
+  await startEndlessWriting(page);
+
+  const firstVerb = await verbFromPrompt(page);
+  await fillWritingForms(page, firstVerb);
+  await page.locator("#write-check").click();
+  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Все три формы верны");
+  await page.locator('[data-action="write-next"]').click();
+
+  const failedVerb = await verbFromPrompt(page);
+  await page.locator('[data-action="write-reveal"]').click();
+  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Правильный ответ");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Серия: 0");
+  await expect(page.locator("#panel-write .endless-stats")).toContainText("Верно: 1 / 2");
+
+  const liveErrors = page.locator("#panel-write .writing-errors");
+  await expect(liveErrors).toBeVisible();
+  await expect(liveErrors).toHaveAttribute("open", "");
+  await expect(liveErrors).toContainText("Список ошибок");
+  await expect(liveErrors).toContainText(failedVerb.inf);
+
+  const axeResults = await new AxeBuilder({ page }).analyze();
+  expect(axeResults.violations.map((violation) => violation.id)).toEqual([]);
+
+  await page.locator('#panel-write [data-action="write-stop"]').click();
+  await expect(page.locator("#writing-endless-result-title")).toHaveText("Есть над чем поработать.");
+  await expect(page.locator("#panel-write .result-wrong")).toContainText("Список ошибок");
+  await expect(page.locator("#panel-write .result-wrong")).toContainText(failedVerb.inf);
+
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+  expect(stored.writeStreakBest.part1).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("dictionary search, reset and range scope", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/");
@@ -254,6 +339,7 @@ test("info dialog is centered and reset progress clears all local state", async 
     tripleBest: { part1: 7 },
     tripleStreakBest: { part1: 4 },
     writeBest: { part1: 9 },
+    writeStreakBest: { part1: 6 },
   });
 
   await page.locator("#headerProgress").scrollIntoViewIfNeeded();
@@ -277,6 +363,7 @@ test("info dialog is centered and reset progress clears all local state", async 
   expect(stored.tripleBest).toEqual({});
   expect(stored.tripleStreakBest).toEqual({});
   expect(stored.writeBest).toEqual({});
+  expect(stored.writeStreakBest).toEqual({});
   expect(errors).toEqual([]);
 });
 

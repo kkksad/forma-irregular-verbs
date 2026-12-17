@@ -71,7 +71,7 @@
     },
     write: {
       label: "Письмо",
-      hint: "Впишите три формы по русскому слову.",
+      hint: "Русское слово → впишите три формы. 10 слов или бесконечный режим.",
     },
     dictionary: {
       label: "Словарь",
@@ -122,6 +122,7 @@
       tripleBest: {},
       tripleStreakBest: {},
       writeBest: {},
+      writeStreakBest: {},
     };
 
     try {
@@ -141,6 +142,7 @@
         tripleBest: sanitizeBests(parsed.tripleBest),
         tripleStreakBest: sanitizeStreaks(parsed.tripleStreakBest),
         writeBest: sanitizeBests(parsed.writeBest),
+        writeStreakBest: sanitizeStreaks(parsed.writeStreakBest),
       };
     } catch (error) {
       return fallback;
@@ -157,6 +159,7 @@
     tripleBest: persisted.tripleBest,
     tripleStreakBest: persisted.tripleStreakBest,
     writeBest: persisted.writeBest,
+    writeStreakBest: persisted.writeStreakBest,
     study: null,
     quiz: null,
     triples: null,
@@ -179,6 +182,7 @@
           tripleBest: state.tripleBest,
           tripleStreakBest: state.tripleStreakBest,
           writeBest: state.writeBest,
+          writeStreakBest: state.writeStreakBest,
         })
       );
     } catch (error) {
@@ -2046,37 +2050,51 @@
   function resetWriting() {
     state.writing = {
       stage: "start",
+      endless: false,
       queue: [],
       index: 0,
       correct: 0,
+      total: 0,
       wrong: [],
       checked: false,
       infOk: false,
       pastOk: false,
       ppOk: false,
+      streak: 0,
+      bestStreak: 0,
       draft: blankWritingDraft(),
     };
   }
 
-  function startWritingRound() {
+  function startWritingRound(endless = false) {
     const pool = getRangeVerbs(state.range);
-    const picked = sample(pool, WRITE_LENGTH);
+    const queue = endless
+      ? shuffle(pool).map((verb) => verb.number)
+      : sample(pool, WRITE_LENGTH).map((verb) => verb.number);
 
     state.writing = {
       stage: "playing",
-      queue: picked.map((verb) => verb.number),
+      endless: Boolean(endless),
+      queue,
       index: 0,
       correct: 0,
+      total: 0,
       wrong: [],
       checked: false,
       infOk: false,
       pastOk: false,
       ppOk: false,
+      streak: 0,
+      bestStreak: 0,
       draft: blankWritingDraft(),
     };
 
     renderWriting({ focusInput: true });
-    announce(`Письменная практика начата. ${picked.length} глаголов.`);
+    announce(
+      endless
+        ? "Бесконечный режим письма начат."
+        : `Письменная практика начата. ${queue.length} глаголов.`
+    );
   }
 
   function currentWritingVerb() {
@@ -2091,29 +2109,45 @@
     const bestText = hasBest
       ? `Лучший результат в разделе: <strong>${best} / ${WRITE_LENGTH}</strong>`
       : "Первый заход — пока без рекорда";
+    const streakBest = state.writeStreakBest[state.range];
+    const hasStreakBest = typeof streakBest === "number" && streakBest > 0;
 
     return `
       <div class="practice-start">
         <div class="practice-copy">
-          <p class="eyebrow">Письмо · ${WRITE_LENGTH} глаголов</p>
+          <p class="eyebrow">Письмо · тренировка</p>
           <h3>Напишите три формы по русскому слову.</h3>
-          <p class="practice-lead">Вы увидите только русское слово. Впишите Infinitive, Past Simple и Participle II — регистр и лишние пробелы не важны. Если форма не вспоминается, честно нажмите «Не помню».</p>
+          <p class="practice-lead">Вы увидите только русское слово. Впишите Infinitive, Past Simple и Participle II — регистр и лишние пробелы не важны. Можно тренироваться бесконечно или пройти тест из 10 глаголов.</p>
           <div class="practice-chips">
             <span class="practice-chip">${icon("spark")} ${escapeHtml(range.label)}</span>
             <span class="practice-chip">${icon("spark")} 3 формы</span>
-            <span class="practice-chip">${icon("spark")} Проверка сразу</span>
+            <span class="practice-chip">${icon("spark")} ∞ без конца</span>
           </div>
-          <div class="practice-best ${hasBest ? "" : "is-empty"}">
-            ${icon(hasBest ? "check-circle" : "spark")}
-            <span>${bestText}</span>
+          <div class="writing-bests">
+            <div class="practice-best ${hasBest ? "" : "is-empty"}">
+              ${icon(hasBest ? "check-circle" : "spark")}
+              <span>${bestText}</span>
+            </div>
+            <div class="endless-best ${hasStreakBest ? "" : "is-empty"}">
+              ${icon("repeat")}
+              <span>${
+                hasStreakBest
+                  ? `Лучшая серия: <strong>${streakBest}</strong>`
+                  : "Лучшая серия: пока без рекорда"
+              }</span>
+            </div>
           </div>
           <div class="practice-actions">
-            <button type="button" class="btn btn-primary btn-large" data-action="write-start">
-              Начать письмо
+            <button type="button" class="btn btn-primary btn-large" data-action="write-start-endless">
+              <span class="btn-infinity" aria-hidden="true">∞</span>
+              Бесконечно
               ${icon("arrow-right")}
             </button>
-            <span class="practice-note">10 глаголов · примерно 5 минут</span>
+            <button type="button" class="btn btn-secondary btn-large" data-action="write-start">
+              10 глаголов
+            </button>
           </div>
+          <p class="practice-note">Бесконечно — без лимита; тест — 10 глаголов.</p>
         </div>
         <div class="practice-visual" data-kind="write" aria-hidden="true">
           <div>
@@ -2134,11 +2168,18 @@
   function writingPlayingHTML() {
     const writing = state.writing;
     const verb = currentWritingVerb();
+    const isEndless = writing.endless;
     const total = writing.queue.length;
-    const number = writing.index + 1;
+    const number = isEndless ? writing.total + 1 : writing.index + 1;
     const checked = writing.checked;
-    const progress = Math.round(((writing.index + (checked ? 1 : 0)) / total) * 100);
-    const nextLabel = number >= total ? "Показать результат" : "Следующее слово";
+    const progress = isEndless
+      ? 0
+      : Math.round(((writing.index + (checked ? 1 : 0)) / total) * 100);
+    const nextLabel = isEndless
+      ? "Следующее слово"
+      : number >= total
+        ? "Показать результат"
+        : "Следующее слово";
 
     const infValue = escapeHtml(writing.draft.inf);
     const pastValue = escapeHtml(writing.draft.past);
@@ -2180,15 +2221,30 @@
       : "";
 
     const actions = checked
-      ? `
-        <div class="writing-form-actions">
-          <span class="writing-hint"><kbd>Enter</kbd> — дальше</span>
-          <button type="button" class="btn btn-primary" data-action="write-next">
-            ${nextLabel}
-            ${icon("arrow-right")}
-          </button>
-        </div>
-      `
+      ? isEndless
+        ? `
+          <div class="writing-form-actions">
+            <span class="writing-hint"><kbd>Enter</kbd> — дальше</span>
+            <div class="quiz-action-group">
+              <button type="button" class="btn btn-secondary" data-action="write-stop">
+                Завершить
+              </button>
+              <button type="button" class="btn btn-primary" data-action="write-next">
+                ${nextLabel}
+                ${icon("arrow-right")}
+              </button>
+            </div>
+          </div>
+        `
+        : `
+          <div class="writing-form-actions">
+            <span class="writing-hint"><kbd>Enter</kbd> — дальше</span>
+            <button type="button" class="btn btn-primary" data-action="write-next">
+              ${nextLabel}
+              ${icon("arrow-right")}
+            </button>
+          </div>
+        `
       : `
         <div class="writing-form-actions">
           <button type="submit" class="btn btn-primary" id="write-check">
@@ -2200,16 +2256,39 @@
         </div>
       `;
 
+    const errorNumbers = [...new Set(writing.wrong)];
+    const errors = errorNumbers.length
+      ? `
+        <details class="writing-errors" ${checked ? "open" : ""}>
+          <summary>Список ошибок <span>${errorNumbers.length}</span></summary>
+          ${wrongListHTML(errorNumbers)}
+        </details>
+      `
+      : "";
+
     return `
       <div class="writing-shell">
         <div class="quiz-top">
           <div>
-            <span class="quiz-kicker">Письменная практика</span>
+            <span class="quiz-kicker">${
+              isEndless ? "Бесконечный режим" : "Письменная практика"
+            }</span>
             <h3>Напишите три формы</h3>
           </div>
-          <span class="quiz-counter">Слово ${number} из ${total}</span>
+          ${
+            isEndless
+              ? `<div class="endless-stats" aria-label="Статистика бесконечной тренировки" aria-live="polite">
+                  <span class="quiz-counter">Серия: ${writing.streak}</span>
+                  <span class="quiz-counter">Верно: ${writing.correct} / ${writing.total}</span>
+                </div>`
+              : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
+          }
         </div>
-        <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
+        ${
+          isEndless
+            ? '<div class="endless-divider" aria-hidden="true"></div>'
+            : `<div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>`
+        }
 
         <div class="writing-prompt is-word-only">
           <div>
@@ -2296,6 +2375,7 @@
           ${feedback}
           ${actions}
         </form>
+        ${errors}
       </div>
     `;
   }
@@ -2353,7 +2433,7 @@
           </div>
         </div>
         <div class="result-wrong">
-          <h4>Разобрать ошибки</h4>
+          <h4>Список ошибок</h4>
           <p class="result-wrong-note">Эти глаголы стоит повторить в карточках.</p>
           ${wrongListHTML(writing.wrong)}
         </div>
@@ -2361,6 +2441,65 @@
           <button type="button" class="btn btn-primary btn-large" data-action="write-start">
             Написать ещё раз
             ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-action="write-start-endless">
+            <span class="btn-infinity" aria-hidden="true">∞</span>
+            Бесконечно
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
+            К карточкам
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function writingEndlessResultHTML() {
+    const writing = state.writing;
+    const total = writing.total;
+    const score = writing.correct;
+    const accuracy = total ? Math.round((score / total) * 100) : 0;
+    const bestStreak = writing.bestStreak;
+    const rangeBest = state.writeStreakBest[state.range] || 0;
+    const wrongNumbers = [...new Set(writing.wrong)];
+    const title =
+      accuracy >= 80
+        ? "Сильная сессия."
+        : accuracy >= 60
+          ? "Сессия завершена."
+          : "Есть над чем поработать.";
+
+    return `
+      <section class="result-shell" aria-labelledby="writing-endless-result-title">
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${bestStreak}</strong>
+            <span>серия</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Бесконечный режим письма · итог</p>
+            <h3 id="writing-endless-result-title" tabindex="-1">${escapeHtml(title)}</h3>
+            <p>${escapeHtml(
+              `Верно ${score} из ${total} (${accuracy}%). Лучшая серия в этой сессии — ${bestStreak}.`
+            )}</p>
+            <div class="result-best">
+              ${icon("check-circle")}
+              <span>Рекорд диапазона: ${rangeBest}</span>
+            </div>
+          </div>
+        </div>
+        <div class="result-wrong">
+          <h4>Список ошибок</h4>
+          <p class="result-wrong-note">Эти глаголы стоит повторить в карточках.</p>
+          ${wrongListHTML(wrongNumbers)}
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-large" data-action="write-start-endless">
+            Ещё бесконечно
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-action="write-start">
+            10 глаголов
           </button>
           <button type="button" class="btn btn-secondary btn-large" data-mode="cards" data-scroll="true">
             К карточкам
@@ -2375,7 +2514,9 @@
 
     if (state.writing.stage === "start") {
       panel.innerHTML = writingStartHTML();
-      if (options.focusStart) focusAfterRender('[data-action="write-start"]');
+      if (options.focusStart) {
+        focusAfterRender('[data-action="write-start-endless"]');
+      }
       return;
     }
 
@@ -2383,6 +2524,12 @@
       panel.innerHTML = writingPlayingHTML();
       if (options.focusInput) focusAfterRender("#write-inf");
       if (options.focusNext) focusAfterRender('#panel-write [data-action="write-next"]');
+      return;
+    }
+
+    if (state.writing.endless) {
+      panel.innerHTML = writingEndlessResultHTML();
+      if (options.focusHeading) focusAfterRender("#writing-endless-result-title");
       return;
     }
 
@@ -2422,12 +2569,23 @@
     }
 
     writing.checked = true;
+    writing.total += 1;
     const allCorrect = writing.infOk && writing.pastOk && writing.ppOk;
 
     if (allCorrect) {
       writing.correct += 1;
+      if (writing.endless) {
+        writing.streak += 1;
+        writing.bestStreak = Math.max(writing.bestStreak, writing.streak);
+        const previousBest = state.writeStreakBest[state.range];
+        if (typeof previousBest !== "number" || writing.streak > previousBest) {
+          state.writeStreakBest[state.range] = writing.streak;
+          persistState();
+        }
+      }
     } else {
       writing.wrong.push(verb.number);
+      if (writing.endless) writing.streak = 0;
     }
 
     renderWriting({ focusNext: true });
@@ -2443,6 +2601,34 @@
   function nextWriting() {
     const writing = state.writing;
     if (writing.stage !== "playing" || !writing.checked) return;
+
+    if (writing.endless) {
+      const previousVerb = currentWritingVerb();
+      if (writing.index + 1 >= writing.queue.length) {
+        const nextQueue = shuffle(getRangeVerbs(state.range)).map(
+          (verb) => verb.number
+        );
+        if (
+          nextQueue.length > 1 &&
+          previousVerb &&
+          nextQueue[0] === previousVerb.number
+        ) {
+          nextQueue.push(nextQueue.shift());
+        }
+        writing.queue = nextQueue;
+        writing.index = 0;
+      } else {
+        writing.index += 1;
+      }
+
+      writing.checked = false;
+      writing.infOk = false;
+      writing.pastOk = false;
+      writing.ppOk = false;
+      writing.draft = blankWritingDraft();
+      renderWriting({ focusInput: true });
+      return;
+    }
 
     if (writing.index + 1 < writing.queue.length) {
       writing.index += 1;
@@ -2462,6 +2648,16 @@
     }
     persistState();
     renderWriting({ focusHeading: true });
+  }
+
+  function stopEndlessWriting() {
+    const writing = state.writing;
+    if (!writing || writing.stage !== "playing" || !writing.endless) return;
+    writing.stage = "result";
+    renderWriting({ focusHeading: true });
+    announce(
+      `Бесконечная сессия письма завершена. Верно ${writing.correct} из ${writing.total}.`
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -2684,6 +2880,7 @@
     state.tripleBest = {};
     state.tripleStreakBest = {};
     state.writeBest = {};
+    state.writeStreakBest = {};
     state.dictionary.query = "";
     state.dictionary.filter = "all";
 
@@ -2788,6 +2985,11 @@
       return;
     }
 
+    if (action === "write-start-endless") {
+      startWritingRound(true);
+      return;
+    }
+
     if (action === "write-reveal") {
       finishWritingCheck(true);
       return;
@@ -2795,6 +2997,11 @@
 
     if (action === "write-next") {
       nextWriting();
+      return;
+    }
+
+    if (action === "write-stop") {
+      stopEndlessWriting();
       return;
     }
 
@@ -3039,6 +3246,7 @@
       state.tripleBest = fresh.tripleBest;
       state.tripleStreakBest = fresh.tripleStreakBest;
       state.writeBest = fresh.writeBest;
+      state.writeStreakBest = fresh.writeStreakBest;
       syncFlashcardFlip();
       renderAll();
     });

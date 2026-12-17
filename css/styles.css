@@ -5519,14 +5519,16 @@ body[data-trainer="past"] .header-actions {
 }
 
 /* Endless mode: 3 forms */
-.triple-bests {
+.triple-bests,
+.writing-bests {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 24px;
 }
 
-.triple-bests .practice-best {
+.triple-bests .practice-best,
+.writing-bests .practice-best {
   margin-top: 0;
 }
 
@@ -5588,7 +5590,8 @@ body[data-trainer="past"] .header-actions {
 }
 
 @media (max-width: 760px) {
-  .triple-bests {
+  .triple-bests,
+  .writing-bests {
     margin-top: 20px;
   }
 }
@@ -5651,4 +5654,45 @@ body[data-trainer="past"] .header-actions {
   .writing-fields .field:last-child {
     grid-column: auto;
   }
+}
+
+
+/* Writing errors list */
+.writing-errors {
+  margin-top: 22px;
+  padding: 14px 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.writing-errors summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.writing-errors summary span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0 7px;
+  color: var(--ink);
+  background: var(--acid);
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.writing-errors[open] summary {
+  margin-bottom: 4px;
+}
+
+.writing-errors .result-wrong-list {
+  margin-top: 10px;
 }
