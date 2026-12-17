@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3efe5">
   <title>FORMA — тренажёры английского: Irregular verbs, Academic English, Past Tenses</title>
-  <meta name="description" content="Три тренажёра английского: неправильные глаголы (88 глаголов и бесконечный выбор трёх форм), Academic English (Unit 1 + Unit 3) и Past Tenses для IELTS. Карточки, тест, лексика, письмо, шпаргалка и локальный прогресс.">
+  <meta name="description" content="Три тренажёра английского: неправильные глаголы (88 глаголов и бесконечный выбор трёх форм), Academic English (Unit 1 + Unit 3) и Past Tenses для IELTS. Карточки, тест, лексика, письмо, цепочка ошибок, шпаргалка и локальный прогресс.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://forma-irregular-verbs.vercel.app/">
   <meta property="og:locale" content="ru_RU">
   <meta property="og:title" content="FORMA — три тренажёра английского">
-  <meta property="og:description" content="88 неправильных глаголов с бесконечным режимом «3 формы», Academic English и Past Tenses. Карточки, тест, лексика, письмо и прогресс — в одном спокойном интерфейсе.">
+  <meta property="og:description" content="88 неправильных глаголов с бесконечным режимом «3 формы», Academic English и Past Tenses. Карточки, тест, лексика, письмо, цепочка ошибок и прогресс — в одном спокойном интерфейсе.">
   <meta property="og:image" content="https://forma-irregular-verbs.vercel.app/assets/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -19,7 +19,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image:alt" content="Карточка FORMA с глаголом write — wrote — written">
   <meta name="twitter:title" content="FORMA — три тренажёра английского">
-  <meta name="twitter:description" content="88 неправильных глаголов с бесконечным режимом «3 формы», Academic English и Past Tenses. Карточки, тест, письмо и прогресс.">
+  <meta name="twitter:description" content="88 неправильных глаголов с бесконечным режимом «3 формы», Academic English и Past Tenses. Карточки, тест, письмо, цепочка ошибок и прогресс.">
   <meta name="twitter:image" content="https://forma-irregular-verbs.vercel.app/assets/og-image.png">
   <meta name="color-scheme" content="light">
   <link rel="canonical" href="https://forma-irregular-verbs.vercel.app/">
@@ -102,7 +102,7 @@
         <div class="hero-copy">
           <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> English · Irregular verbs</p>
           <h1 id="hero-title" tabindex="-1">Учите формы,<br><span class="hero-accent">а не списки.</span></h1>
-          <p class="hero-lead">88 неправильных глаголов из вашей таблицы — № 1–40 и № 81–129. Карточки, тест, бесконечный выбор трёх форм, письмо и словарь — чтобы формы остались в памяти.</p>
+          <p class="hero-lead">88 неправильных глаголов из вашей таблицы — № 1–40 и № 81–129. Карточки, тест, бесконечный выбор трёх форм, письмо, цепочка ошибок и словарь — чтобы формы остались в памяти.</p>
           <div class="hero-actions">
             <button type="button" class="btn btn-primary btn-large" data-hero-start>
               Начать учить
@@ -113,7 +113,7 @@
           <dl class="hero-stats">
             <div><dt>88</dt><dd>глаголов</dd></div>
             <div><dt>3</dt><dd>формы</dd></div>
-            <div><dt>5</dt><dd>режимов</dd></div>
+            <div><dt>6</dt><dd>режимов</dd></div>
           </dl>
         </div>
 
@@ -172,7 +172,7 @@
         <div class="workspace-head">
           <div class="workspace-heading">
             <p class="eyebrow">Тренировка</p>
-            <h2 id="workspace-title">Один список —<br><span class="title-italic">четыре способа учить.</span></h2>
+            <h2 id="workspace-title">Один список —<br><span class="title-italic">шесть способов учить.</span></h2>
             <p class="workspace-lead">Переключайте диапазон и формат. Отметки «Знаю» и лучшие результаты сохраняются в этом браузере.</p>
           </div>
           <div class="overall-progress" id="overallProgress" role="img" aria-label="Общий прогресс: выучено 0 из 88 глаголов">
@@ -235,6 +235,9 @@
             <button type="button" class="mode-tab" id="tab-write" role="tab" aria-selected="false" aria-controls="panel-write" data-mode="write" tabindex="-1">
               <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg> Письмо
             </button>
+            <button type="button" class="mode-tab" id="tab-errors" role="tab" aria-selected="false" aria-controls="panel-errors" data-mode="errors" tabindex="-1">
+              <svg class="icon" aria-hidden="true"><use href="#i-repeat"></use></svg> Ошибки
+            </button>
             <button type="button" class="mode-tab" id="tab-dictionary" role="tab" aria-selected="false" aria-controls="panel-dictionary" data-mode="dictionary" tabindex="-1">
               <svg class="icon" aria-hidden="true"><use href="#i-book"></use></svg> Словарь
             </button>
@@ -246,6 +249,7 @@
         <section class="panel" id="panel-quiz" role="tabpanel" aria-labelledby="tab-quiz" data-panel="quiz" tabindex="0" hidden></section>
         <section class="panel" id="panel-triples" role="tabpanel" aria-labelledby="tab-triples" data-panel="triples" tabindex="0" hidden></section>
         <section class="panel" id="panel-write" role="tabpanel" aria-labelledby="tab-write" data-panel="write" tabindex="0" hidden></section>
+        <section class="panel" id="panel-errors" role="tabpanel" aria-labelledby="tab-errors" data-panel="errors" tabindex="0" hidden></section>
         <section class="panel" id="panel-dictionary" role="tabpanel" aria-labelledby="tab-dictionary" data-panel="dictionary" tabindex="0" hidden></section>
       </div>
     </section>

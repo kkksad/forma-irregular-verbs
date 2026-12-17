@@ -5955,3 +5955,11 @@ body[data-trainer="past"] .header-actions {
     min-height: 52px;
   }
 }
+
+.errors-back-row {
+  margin-bottom: 14px;
+}
+
+.errors-back-row .text-button {
+  padding-left: 0;
+}

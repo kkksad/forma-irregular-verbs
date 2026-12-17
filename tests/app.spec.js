@@ -22,6 +22,7 @@ async function seedStorage(page, overrides) {
     tripleStreakBest: {},
     writeBest: {},
     writeStreakBest: {},
+    errorData: {},
     ...overrides,
   };
   await page.evaluate(
@@ -31,13 +32,14 @@ async function seedStorage(page, overrides) {
   await page.reload({ waitUntil: "domcontentloaded" });
 }
 
-async function verbFromPrompt(page) {
-  const translation = (await page.locator("#panel-write .writing-prompt-word").innerText()).trim();
+async function verbFromPrompt(page, panel = "#panel-write") {
+  const translation = (await page.locator(`${panel} .writing-prompt-word`).innerText()).trim();
   return page.evaluate((needle) => {
     const verb = window.FORMA_VERBS.find((item) => item.translation === needle);
     if (!verb) return null;
     const first = (value) => value.split("/")[0].split(",")[0].trim();
     return {
+      number: verb.number,
       inf: first(verb.inf),
       past: first(verb.past),
       pp: first(verb.pp),
@@ -55,10 +57,10 @@ async function startEndlessWriting(page) {
   await expect(page.locator("#panel-write .endless-stats")).toBeVisible();
 }
 
-async function fillWritingForms(page, verb) {
-  await page.locator("#write-inf").fill(verb.inf);
-  await page.locator("#write-past").fill(verb.past);
-  await page.locator("#write-pp").fill(verb.pp);
+async function fillWritingForms(page, verb, prefix = "write") {
+  await page.locator(`#${prefix}-inf`).fill(verb.inf);
+  await page.locator(`#${prefix}-past`).fill(verb.past);
+  await page.locator(`#${prefix}-pp`).fill(verb.pp);
 }
 
 test("loads the complete 88-verb dataset and core UI", async ({ page }) => {
@@ -319,6 +321,103 @@ test("endless writing chain returns to the first word after a mistake and keeps 
   expect(errors).toEqual([]);
 });
 
+test("errors mode runs every verb once and builds a resetting error chain", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.locator("#tab-errors").click();
+  await expect(page.locator("#panel-errors h3").first()).toHaveText(
+    "Сначала прогон, потом цепочка ошибок."
+  );
+  await expect(page.locator('#panel-errors [data-action="errors-start-chain"]')).toHaveCount(0);
+
+  await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
+  await expect(page.locator("#panel-errors .quiz-counter")).toHaveText("Слово 1 из 40");
+
+  const failed = [];
+  for (let index = 0; index < 40; index += 1) {
+    const verb = await verbFromPrompt(page, "#panel-errors");
+    expect(verb).not.toBeNull();
+    if (index < 2) {
+      failed.push(verb);
+      await page.locator('#panel-errors [data-action="errors-reveal"]').click();
+      await expect(page.locator("#panel-errors .feedback-title")).toContainText(
+        "Правильный ответ"
+      );
+    } else {
+      await fillWritingForms(page, verb, "error");
+      await page.locator('#panel-errors button[type="submit"]').click();
+      await expect(page.locator("#panel-errors .feedback-title")).toContainText(
+        "Все три формы верны"
+      );
+    }
+    await page.locator('#panel-errors [data-action="errors-next"]').click();
+  }
+
+  await expect(page.locator("#errors-diagnostic-result-title")).toHaveText("Прогон завершён.");
+  await expect(page.locator("#panel-errors .result-wrong")).toContainText(failed[0].translation);
+  await expect(page.locator("#panel-errors .result-wrong")).toContainText(failed[1].translation);
+  const storedAfterPass = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    STORAGE_KEY
+  );
+  expect(storedAfterPass.errorData.part1.ran).toBe(true);
+  expect(storedAfterPass.errorData.part1.numbers).toEqual([failed[0].number, failed[1].number]);
+  expect(storedAfterPass.errorData.part1.best).toBe(0);
+
+  await page.locator('#panel-errors [data-action="errors-start-chain"]').click();
+  await expect(page.locator("#panel-errors .endless-stats")).toContainText("Цепочка: 0 / 2");
+  await expect(page.locator("#panel-errors .endless-stats")).toContainText("Рекорд: 0");
+  await expect(page.locator("#panel-errors .writing-prompt-word")).toHaveText(
+    failed[0].translation
+  );
+
+  const first = await verbFromPrompt(page, "#panel-errors");
+  await fillWritingForms(page, first, "error");
+  await page.locator('#panel-errors button[type="submit"]').click();
+  await expect(page.locator("#panel-errors .feedback-title")).toContainText("Все три формы верны");
+  await page.locator('#panel-errors [data-action="errors-next"]').click();
+
+  const second = await verbFromPrompt(page, "#panel-errors");
+  expect(second.translation).toBe(failed[1].translation);
+  await page.locator('#panel-errors [data-action="errors-reveal"]').click();
+  await expect(page.locator("#panel-errors .feedback-title")).toContainText("Правильный ответ");
+  await expect(page.locator("#panel-errors .writing-chain-note")).toContainText(
+    "Цепочка прервана"
+  );
+  await expect(page.locator("#panel-errors .endless-stats")).toContainText("Цепочка: 0 / 2");
+  await expect(page.locator("#panel-errors .endless-stats")).toContainText("Рекорд: 1");
+  await expect(page.locator('#panel-errors [data-action="errors-next"]')).toContainText(
+    "С первого слова"
+  );
+  await page.locator('#panel-errors [data-action="errors-next"]').click();
+  await expect(page.locator("#panel-errors .writing-prompt-word")).toHaveText(
+    failed[0].translation
+  );
+
+  for (let index = 0; index < 2; index += 1) {
+    const verb = await verbFromPrompt(page, "#panel-errors");
+    await fillWritingForms(page, verb, "error");
+    await page.locator('#panel-errors button[type="submit"]').click();
+    await expect(page.locator("#panel-errors .feedback-title")).toContainText(
+      "Все три формы верны"
+    );
+    await page.locator('#panel-errors [data-action="errors-next"]').click();
+  }
+  await expect(page.locator("#errors-chain-result-title")).toHaveText("Цепочка пройдена.");
+  const storedAfterChain = await page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key)),
+    STORAGE_KEY
+  );
+  expect(storedAfterChain.errorData.part1.best).toBe(2);
+
+  await page.reload({ waitUntil: "networkidle" });
+  await expect(page.locator('#panel-errors [data-action="errors-start-chain"]')).toContainText(
+    "Цепочка ошибок (2)"
+  );
+  await expect(page.locator("#panel-errors .endless-best")).toContainText("Рекорд цепочки: 2");
+  expect(errors).toEqual([]);
+});
+
 test("dictionary search, reset and range scope", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/");
@@ -353,6 +452,7 @@ test("info dialog is centered and reset progress clears all local state", async 
     tripleStreakBest: { part1: 4 },
     writeBest: { part1: 9 },
     writeStreakBest: { part1: 6 },
+    errorData: { part1: { ran: true, numbers: [1, 2], best: 1 } },
   });
 
   await page.locator("#headerProgress").scrollIntoViewIfNeeded();
@@ -377,6 +477,7 @@ test("info dialog is centered and reset progress clears all local state", async 
   expect(stored.tripleStreakBest).toEqual({});
   expect(stored.writeBest).toEqual({});
   expect(stored.writeStreakBest).toEqual({});
+  expect(stored.errorData).toEqual({});
   expect(errors).toEqual([]);
 });
 
@@ -395,6 +496,21 @@ test.describe("mobile", () => {
     await expect(page.getByRole("button", { name: "О списке" })).toBeVisible();
     await expect(page.locator(".main-nav")).toBeVisible();
     await expect(page.locator(".trainer-tab")).toHaveCount(3);
+
+    await page.locator("#tab-errors").click();
+    await expect(page.locator("#panel-errors .practice-start")).toBeVisible();
+    const errorsOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(errorsOverflow.scrollWidth).toBe(errorsOverflow.clientWidth);
+    await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
+    await expect(page.locator("#panel-errors .writing-prompt-word")).toBeVisible();
+    const diagnosticOverflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(diagnosticOverflow.scrollWidth).toBe(diagnosticOverflow.clientWidth);
 
     await page.locator("[data-open-info]").click();
     await expect(page.locator("#info-dialog")).toBeVisible();
@@ -432,6 +548,10 @@ test("main views pass an axe accessibility check, including color contrast", asy
   await page.locator("#write-past").fill(verb.past);
   await page.locator("#write-pp").fill(verb.pp);
   await page.locator("#write-check").click();
+  await audit();
+  await page.locator("#tab-errors").click();
+  await audit();
+  await page.locator('#panel-errors [data-action="errors-start-diagnostic"]').click();
   await audit();
   expect(errors).toEqual([]);
 });

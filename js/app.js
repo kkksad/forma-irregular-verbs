@@ -22,7 +22,7 @@
 
   const STORAGE_KEY = "forma-irregular-verbs-v1";
   const RANGE_KEYS = ["part1", "part2", "all"];
-  const MODE_KEYS = ["cards", "quiz", "triples", "write", "dictionary"];
+  const MODE_KEYS = ["cards", "quiz", "triples", "write", "errors", "dictionary"];
   const QUIZ_LENGTH = 10;
   const TRIPLE_LENGTH = 10;
   const WRITE_LENGTH = 10;
@@ -73,6 +73,10 @@
       label: "Письмо",
       hint: "Русское слово → впишите три формы. Тест из 10 или бесконечная цепочка.",
     },
+    errors: {
+      label: "Ошибки",
+      hint: "1 полный прогон всех глаголов → цепочка только из ошибок.",
+    },
     dictionary: {
       label: "Словарь",
       hint: "Весь выбранный список с транскрипцией и переводом.",
@@ -113,6 +117,31 @@
     return result;
   }
 
+  function sanitizeErrorData(value) {
+    if (!value || typeof value !== "object") return {};
+    const result = {};
+    for (const range of RANGE_KEYS) {
+      const entry = value[range];
+      if (!entry || typeof entry !== "object") continue;
+      const allowed = new Set(getRangeNumbers(range));
+      const numbers = Array.isArray(entry.numbers)
+        ? [...new Set(entry.numbers.filter((number) => allowed.has(number)))]
+        : [];
+      const ran = Boolean(entry.ran) || numbers.length > 0;
+      if (!ran) continue;
+      const rawBest =
+        typeof entry.best === "number" && Number.isFinite(entry.best)
+          ? Math.round(entry.best)
+          : 0;
+      result[range] = {
+        ran: true,
+        numbers,
+        best: Math.max(0, Math.min(numbers.length, rawBest)),
+      };
+    }
+    return result;
+  }
+
   function loadPersistedState() {
     const fallback = {
       range: "part1",
@@ -123,6 +152,7 @@
       tripleStreakBest: {},
       writeBest: {},
       writeStreakBest: {},
+      errorData: {},
     };
 
     try {
@@ -143,6 +173,7 @@
         tripleStreakBest: sanitizeStreaks(parsed.tripleStreakBest),
         writeBest: sanitizeBests(parsed.writeBest),
         writeStreakBest: sanitizeStreaks(parsed.writeStreakBest),
+        errorData: sanitizeErrorData(parsed.errorData),
       };
     } catch (error) {
       return fallback;
@@ -160,10 +191,12 @@
     tripleStreakBest: persisted.tripleStreakBest,
     writeBest: persisted.writeBest,
     writeStreakBest: persisted.writeStreakBest,
+    errorData: persisted.errorData,
     study: null,
     quiz: null,
     triples: null,
     writing: null,
+    errors: null,
     dictionary: {
       query: "",
       filter: "all",
@@ -183,6 +216,7 @@
           tripleStreakBest: state.tripleStreakBest,
           writeBest: state.writeBest,
           writeStreakBest: state.writeStreakBest,
+          errorData: state.errorData,
         })
       );
     } catch (error) {
@@ -544,6 +578,9 @@
       case "write":
         renderWriting();
         break;
+      case "errors":
+        renderErrors();
+        break;
       case "dictionary":
         renderDictionary();
         break;
@@ -565,6 +602,7 @@
     resetQuiz();
     resetTriples();
     resetWriting();
+    resetErrors();
     persistState();
     renderAll();
   }
@@ -2662,6 +2700,578 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Error diagnostic and error chain
+  // ---------------------------------------------------------------------------
+  function blankErrorDraft() {
+    return { inf: "", past: "", pp: "" };
+  }
+
+  function resetErrors() {
+    state.errors = {
+      stage: "start",
+      queue: [],
+      index: 0,
+      correct: 0,
+      wrong: [],
+      checked: false,
+      infOk: false,
+      pastOk: false,
+      ppOk: false,
+      draft: blankErrorDraft(),
+      streak: 0,
+      bestStreak: 0,
+    };
+  }
+
+  function errorRangeData() {
+    return state.errorData[state.range] || null;
+  }
+
+  function startErrorDiagnostic() {
+    const queue = shuffle(getRangeNumbers(state.range));
+    state.errors = {
+      stage: "diagnostic",
+      queue,
+      index: 0,
+      correct: 0,
+      wrong: [],
+      checked: false,
+      infOk: false,
+      pastOk: false,
+      ppOk: false,
+      draft: blankErrorDraft(),
+      streak: 0,
+      bestStreak: 0,
+    };
+    renderErrors({ focusInput: true });
+    announce(`Полный прогон начат. ${pluralizeVerbs(queue.length)}.`);
+  }
+
+  function startErrorChain() {
+    const data = errorRangeData();
+    if (!data || !data.numbers.length) return;
+    state.errors = {
+      stage: "chain",
+      queue: [...data.numbers],
+      index: 0,
+      correct: 0,
+      wrong: [],
+      checked: false,
+      infOk: false,
+      pastOk: false,
+      ppOk: false,
+      draft: blankErrorDraft(),
+      streak: 0,
+      bestStreak: data.best || 0,
+    };
+    renderErrors({ focusInput: true });
+    announce(`Цепочка ошибок начата. ${pluralizeVerbs(data.numbers.length)}.`);
+  }
+
+  function currentErrorVerb() {
+    if (!state.errors || !state.errors.queue.length) return null;
+    return getVerb(state.errors.queue[state.errors.index]);
+  }
+
+  function errorStartHTML() {
+    const data = errorRangeData();
+    const hasRun = Boolean(data && data.ran);
+    const errorCount = data ? data.numbers.length : 0;
+    const best = data ? data.best : 0;
+    const hasBest = best > 0;
+    const hasErrors = errorCount > 0;
+    const range = RANGE_META[state.range];
+    const status = hasRun
+      ? errorCount > 0
+        ? `Ошибок в цепочке: <strong>${errorCount}</strong>`
+        : "Ошибок нет — отличный прогон"
+      : "Полный прогон ещё не запускался";
+
+    const actions = hasErrors
+      ? `
+        <button type="button" class="btn btn-primary btn-large" data-action="errors-start-chain">
+          Цепочка ошибок (${errorCount})
+          ${icon("arrow-right")}
+        </button>
+        <button type="button" class="btn btn-secondary btn-large" data-action="errors-start-diagnostic">
+          Прогнать все глаголы
+        </button>
+      `
+      : `
+        <button type="button" class="btn btn-primary btn-large" data-action="errors-start-diagnostic">
+          ${hasRun ? "Прогнать ещё раз" : "Прогнать все глаголы"}
+          ${icon("arrow-right")}
+        </button>
+      `;
+
+    return `
+      <div class="practice-start">
+        <div class="practice-copy">
+          <p class="eyebrow">Ошибки · цепочка</p>
+          <h3>Сначала прогон, потом цепочка ошибок.</h3>
+          <p class="practice-lead">Пройдите все ${pluralizeVerbs(range.count)} диапазона один раз. Слова, где ошиблись, попадут в отдельную цепочку. В цепочке верный ответ ведёт к следующему слову, а ошибка возвращает к первому.</p>
+          <div class="practice-chips">
+            <span class="practice-chip">${icon("spark")} ${escapeHtml(range.label)}</span>
+            <span class="practice-chip">${icon("spark")} 1 полный прогон</span>
+            <span class="practice-chip">${icon("spark")} ошибки → цепочка</span>
+          </div>
+          <div class="writing-bests">
+            <div class="practice-best ${hasRun ? "" : "is-empty"}">
+              ${icon(hasRun ? "check-circle" : "spark")}
+              <span>${status}</span>
+            </div>
+            <div class="endless-best ${hasBest ? "" : "is-empty"}">
+              ${icon("repeat")}
+              <span>${
+                hasBest
+                  ? `Рекорд цепочки: <strong>${best}</strong>`
+                  : "Рекорд цепочки: пока без рекорда"
+              }</span>
+            </div>
+          </div>
+          <div class="practice-actions">${actions}</div>
+          <p class="practice-note">Один прогон — ${pluralizeVerbs(range.count)}. Ошибки попадут в цепочку.</p>
+        </div>
+        <div class="practice-visual" data-kind="write" aria-hidden="true">
+          <div>
+            <span class="visual-kicker">Цепочка</span>
+            <strong class="visual-number">${errorCount}</strong>
+            <span class="visual-caption">ошибок<br>в цепочке</span>
+          </div>
+          <div class="visual-stack">
+            <span class="visual-field"><span>Infinitive</span><i></i></span>
+            <span class="visual-field"><span>Past Simple</span><i></i></span>
+            <span class="visual-field"><span>Participle II</span><i></i></span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function errorPlayingHTML() {
+    const session = state.errors;
+    const verb = currentErrorVerb();
+    if (!verb) return errorStartHTML();
+    const isChain = session.stage === "chain";
+    const total = session.queue.length;
+    const number = session.index + 1;
+    const checked = session.checked;
+    const allCorrect = session.infOk && session.pastOk && session.ppOk;
+    const chainBroken = isChain && checked && !allCorrect;
+    const progress = isChain
+      ? 0
+      : Math.round(((session.index + (checked ? 1 : 0)) / total) * 100);
+    const nextLabel = isChain
+      ? chainBroken
+        ? "С первого слова"
+        : number >= total
+          ? "Показать результат"
+          : "Следующее слово"
+      : number >= total
+        ? "Показать результат"
+        : "Следующее слово";
+
+    const infValue = escapeHtml(session.draft.inf);
+    const pastValue = escapeHtml(session.draft.past);
+    const ppValue = escapeHtml(session.draft.pp);
+
+    const infMark = checked
+      ? `<span class="field-mark is-visible ${session.infOk ? "is-correct" : "is-wrong"}">${icon(
+          session.infOk ? "check" : "close"
+        )}</span>`
+      : `<span class="field-mark"></span>`;
+    const pastMark = checked
+      ? `<span class="field-mark is-visible ${session.pastOk ? "is-correct" : "is-wrong"}">${icon(
+          session.pastOk ? "check" : "close"
+        )}</span>`
+      : `<span class="field-mark"></span>`;
+    const ppMark = checked
+      ? `<span class="field-mark is-visible ${session.ppOk ? "is-correct" : "is-wrong"}">${icon(
+          session.ppOk ? "check" : "close"
+        )}</span>`
+      : `<span class="field-mark"></span>`;
+
+    const feedback = checked
+      ? `
+        <div class="feedback writing-feedback ${allCorrect ? "is-correct" : "is-wrong"}" role="status">
+          <span class="feedback-icon">${icon(allCorrect ? "check" : "close")}</span>
+          <div>
+            <p class="feedback-title">${
+              allCorrect
+                ? "Все три формы верны."
+                : `Правильный ответ: ${escapeHtml(verb.inf)} / ${escapeHtml(verb.past)} / ${escapeHtml(
+                    verb.pp
+                  )}`
+            }</p>
+            <p class="feedback-detail">${escapeHtml(verbLine(verb))}</p>
+            ${
+              chainBroken
+                ? '<p class="writing-chain-note">Цепочка прервана — следующее слово будет первым.</p>'
+                : ""
+            }
+          </div>
+        </div>
+      `
+      : "";
+
+    const actions = checked
+      ? `
+        <div class="writing-form-actions">
+          <span class="writing-hint"><kbd>Enter</kbd> — дальше</span>
+          <button type="button" class="btn btn-primary" data-action="errors-next">
+            ${nextLabel}
+            ${icon("arrow-right")}
+          </button>
+        </div>
+      `
+      : `
+        <div class="writing-form-actions">
+          <button type="submit" class="btn btn-primary">
+            Проверить
+            ${icon("check")}
+          </button>
+          <button type="button" class="btn btn-quiet" data-action="errors-reveal">Не помню</button>
+          <span class="writing-hint"><kbd>Enter</kbd> — проверить</span>
+        </div>
+      `;
+
+    return `
+      <div class="writing-shell">
+        <div class="errors-back-row">
+          <button type="button" class="text-button" data-action="errors-back">
+            ${icon("arrow-left")}
+            К ошибкам
+          </button>
+        </div>
+        <div class="quiz-top">
+          <div>
+            <span class="quiz-kicker">${isChain ? "Цепочка ошибок" : "Полный прогон"}</span>
+            <h3>Напишите три формы</h3>
+          </div>
+          ${
+            isChain
+              ? `<div class="endless-stats" aria-label="Статистика цепочки ошибок" aria-live="polite">
+                  <span class="quiz-counter">Цепочка: ${session.streak} / ${total}</span>
+                  <span class="quiz-counter">Рекорд: ${session.bestStreak}</span>
+                </div>`
+              : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
+          }
+        </div>
+        ${
+          isChain
+            ? '<div class="endless-divider" aria-hidden="true"></div>'
+            : `<div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>`
+        }
+
+        <div class="writing-prompt is-word-only">
+          <div>
+            <span class="card-label">Русское слово</span>
+            <h3 class="writing-prompt-word" lang="ru">${escapeHtml(verb.translation)}</h3>
+          </div>
+        </div>
+
+        <form class="writing-form" id="errors-form" novalidate autocomplete="off">
+          <div class="writing-fields">
+            <div class="field">
+              <label for="error-inf">Infinitive</label>
+              <div class="field-input-wrap">
+                <input
+                  id="error-inf"
+                  name="inf"
+                  type="text"
+                  value="${infValue}"
+                  placeholder="Впишите форму"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-error-input
+                  ${checked ? "disabled" : ""}
+                  class="${checked ? (session.infOk ? "is-correct" : "is-wrong") : ""}"
+                >
+                ${infMark}
+              </div>
+              ${
+                checked && !session.infOk
+                  ? `<p class="field-note">Верно: ${escapeHtml(verb.inf)} ${escapeHtml(verb.infTr)}</p>`
+                  : ""
+              }
+            </div>
+            <div class="field">
+              <label for="error-past">Past Simple</label>
+              <div class="field-input-wrap">
+                <input
+                  id="error-past"
+                  name="past"
+                  type="text"
+                  value="${pastValue}"
+                  placeholder="Впишите форму"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-error-input
+                  ${checked ? "disabled" : ""}
+                  class="${checked ? (session.pastOk ? "is-correct" : "is-wrong") : ""}"
+                >
+                ${pastMark}
+              </div>
+              ${
+                checked && !session.pastOk
+                  ? `<p class="field-note">Верно: ${escapeHtml(verb.past)} ${escapeHtml(verb.pastTr)}</p>`
+                  : ""
+              }
+            </div>
+            <div class="field">
+              <label for="error-pp">Participle II</label>
+              <div class="field-input-wrap">
+                <input
+                  id="error-pp"
+                  name="pp"
+                  type="text"
+                  value="${ppValue}"
+                  placeholder="Впишите форму"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-error-input
+                  ${checked ? "disabled" : ""}
+                  class="${checked ? (session.ppOk ? "is-correct" : "is-wrong") : ""}"
+                >
+                ${ppMark}
+              </div>
+              ${
+                checked && !session.ppOk
+                  ? `<p class="field-note">Верно: ${escapeHtml(verb.pp)} ${escapeHtml(verb.ppTr)}</p>`
+                  : ""
+              }
+            </div>
+          </div>
+          ${feedback}
+          ${actions}
+        </form>
+      </div>
+    `;
+  }
+
+  function finishErrorCheck(revealed = false) {
+    const session = state.errors;
+    if (!session || (session.stage !== "diagnostic" && session.stage !== "chain")) return;
+    if (session.checked) return;
+    const verb = currentErrorVerb();
+    if (!verb) return;
+
+    if (!revealed) {
+      const infValue = session.draft.inf;
+      const pastValue = session.draft.past;
+      const ppValue = session.draft.pp;
+      if (!infValue.trim() || !pastValue.trim() || !ppValue.trim()) {
+        showToast("Впишите все три формы");
+        const emptyInput = !infValue.trim()
+          ? $("#error-inf")
+          : !pastValue.trim()
+            ? $("#error-past")
+            : $("#error-pp");
+        if (emptyInput) emptyInput.focus();
+        return;
+      }
+      session.infOk = isFormCorrect(infValue, verb.inf);
+      session.pastOk = isFormCorrect(pastValue, verb.past);
+      session.ppOk = isFormCorrect(ppValue, verb.pp);
+    } else {
+      session.infOk = false;
+      session.pastOk = false;
+      session.ppOk = false;
+    }
+
+    session.checked = true;
+    const allCorrect = session.infOk && session.pastOk && session.ppOk;
+
+    if (session.stage === "diagnostic") {
+      if (allCorrect) session.correct += 1;
+      else session.wrong.push(verb.number);
+    } else if (session.stage === "chain") {
+      if (allCorrect) {
+        session.streak += 1;
+        session.bestStreak = Math.max(session.bestStreak, session.streak);
+        const data = errorRangeData();
+        if (data && session.bestStreak > data.best) {
+          data.best = session.bestStreak;
+          persistState();
+        }
+      } else {
+        session.streak = 0;
+      }
+    }
+
+    renderErrors({ focusNext: true });
+    announce(
+      revealed
+        ? `Правильный ответ: ${verb.inf}, ${verb.past}, ${verb.pp}.`
+        : allCorrect
+          ? "Все три формы верны."
+          : `Правильный ответ: ${verb.inf}, ${verb.past}, ${verb.pp}.`
+    );
+  }
+
+  function nextErrors() {
+    const session = state.errors;
+    if (!session || !session.checked) return;
+    const allCorrect = session.infOk && session.pastOk && session.ppOk;
+
+    if (session.stage === "diagnostic") {
+      if (session.index + 1 < session.queue.length) {
+        session.index += 1;
+        session.checked = false;
+        session.infOk = false;
+        session.pastOk = false;
+        session.ppOk = false;
+        session.draft = blankErrorDraft();
+        renderErrors({ focusInput: true });
+        return;
+      }
+      const numbers = [...new Set(session.wrong)];
+      state.errorData[state.range] = { ran: true, numbers, best: 0 };
+      persistState();
+      session.stage = "diagnostic-result";
+      renderErrors({ focusHeading: true });
+      return;
+    }
+
+    if (session.stage === "chain") {
+      if (!allCorrect) {
+        session.index = 0;
+      } else if (session.index + 1 < session.queue.length) {
+        session.index += 1;
+      } else {
+        session.stage = "chain-result";
+        renderErrors({ focusHeading: true });
+        return;
+      }
+      session.checked = false;
+      session.infOk = false;
+      session.pastOk = false;
+      session.ppOk = false;
+      session.draft = blankErrorDraft();
+      renderErrors({ focusInput: true });
+    }
+  }
+
+  function errorDiagnosticResultHTML() {
+    const session = state.errors;
+    const total = session.queue.length;
+    const errorsCount = session.wrong.length;
+    const ratio = total ? session.correct / total : 0;
+    const actions = `
+      ${
+        errorsCount
+          ? `<button type="button" class="btn btn-primary btn-large" data-action="errors-start-chain">
+              Цепочка ошибок (${errorsCount})
+              ${icon("arrow-right")}
+            </button>`
+          : ""
+      }
+      <button type="button" class="btn ${errorsCount ? "btn-secondary" : "btn-primary"} btn-large" data-action="errors-start-diagnostic">
+        ${errorsCount ? "Прогнать заново" : "Прогнать ещё раз"}
+        ${errorsCount ? "" : icon("repeat")}
+      </button>
+      <button type="button" class="btn btn-secondary btn-large" data-action="errors-back">
+        К ошибкам
+      </button>
+    `;
+
+    return `
+      <section class="result-shell" aria-labelledby="errors-diagnostic-result-title">
+        ${ratio >= 0.8 ? confettiMarkup(24) : ""}
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${session.correct}</strong>
+            <span>из ${total}</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Ошибки · полный прогон</p>
+            <h3 id="errors-diagnostic-result-title" tabindex="-1">${
+              errorsCount ? "Прогон завершён." : "Ошибок нет — отличный прогон."
+            }</h3>
+            <p>${
+              errorsCount
+                ? `Ошибок: ${errorsCount}. Они добавлены в цепочку.`
+                : `Все ${pluralizeVerbs(total)} написаны без ошибок.`
+            }</p>
+          </div>
+        </div>
+        <div class="result-wrong">
+          <h4>Ошибки в цепочке</h4>
+          <p class="result-wrong-note">${
+            errorsCount
+              ? "Эти глаголы теперь в отдельной цепочке."
+              : "Здесь нечего разбирать."
+          }</p>
+          ${wrongListHTML(session.wrong)}
+        </div>
+        <div class="result-actions">${actions}</div>
+      </section>
+    `;
+  }
+
+  function errorChainResultHTML() {
+    const session = state.errors;
+    const total = session.queue.length;
+    return `
+      <section class="result-shell" aria-labelledby="errors-chain-result-title">
+        ${confettiMarkup(24)}
+        <div class="result-head">
+          <div class="result-score" aria-hidden="true">
+            <strong>${session.bestStreak}</strong>
+            <span>рекорд</span>
+          </div>
+          <div class="result-copy">
+            <p class="eyebrow">Ошибки · цепочка</p>
+            <h3 id="errors-chain-result-title" tabindex="-1">Цепочка пройдена.</h3>
+            <p>Ошибок в цепочке: ${total}. Рекорд цепочки — ${session.bestStreak}.</p>
+          </div>
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-large" data-action="errors-start-chain">
+            Ещё раз
+            ${icon("repeat")}
+          </button>
+          <button type="button" class="btn btn-secondary btn-large" data-action="errors-back">
+            К ошибкам
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderErrors(options = {}) {
+    const panel = $("#panel-errors");
+    if (!panel) return;
+    if (!state.errors) resetErrors();
+    const stage = state.errors.stage;
+    if (stage === "start") {
+      panel.innerHTML = errorStartHTML();
+      if (options.focusStart) {
+        focusAfterRender("#panel-errors .practice-actions .btn-primary");
+      }
+      return;
+    }
+    if (stage === "diagnostic" || stage === "chain") {
+      panel.innerHTML = errorPlayingHTML();
+      if (options.focusInput) focusAfterRender("#panel-errors .writing-fields input");
+      if (options.focusNext) focusAfterRender('#panel-errors [data-action="errors-next"]');
+      return;
+    }
+    if (stage === "diagnostic-result") {
+      panel.innerHTML = errorDiagnosticResultHTML();
+      if (options.focusHeading) focusAfterRender("#errors-diagnostic-result-title");
+      return;
+    }
+    if (stage === "chain-result") {
+      panel.innerHTML = errorChainResultHTML();
+      if (options.focusHeading) focusAfterRender("#errors-chain-result-title");
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Dictionary
   // ---------------------------------------------------------------------------
   function dictionaryFilteredVerbs() {
@@ -2882,6 +3492,7 @@
     state.tripleStreakBest = {};
     state.writeBest = {};
     state.writeStreakBest = {};
+    state.errorData = {};
     state.dictionary.query = "";
     state.dictionary.filter = "all";
 
@@ -2889,6 +3500,7 @@
     resetQuiz();
     resetTriples();
     resetWriting();
+    resetErrors();
     persistState();
     renderAll();
   }
@@ -3006,6 +3618,32 @@
       return;
     }
 
+    if (action === "errors-start-diagnostic") {
+      startErrorDiagnostic();
+      return;
+    }
+
+    if (action === "errors-start-chain") {
+      startErrorChain();
+      return;
+    }
+
+    if (action === "errors-reveal") {
+      finishErrorCheck(true);
+      return;
+    }
+
+    if (action === "errors-next") {
+      nextErrors();
+      return;
+    }
+
+    if (action === "errors-back") {
+      resetErrors();
+      renderErrors({ focusStart: true });
+      return;
+    }
+
     if (action === "dict-clear") {
       state.dictionary.query = "";
       renderDictionary({ focusSearch: true, selectionStart: 0 });
@@ -3108,14 +3746,32 @@
     if (target.matches("[data-write-input]") && state.writing && state.writing.stage === "playing") {
       const name = ["inf", "past", "pp"].includes(target.name) ? target.name : "past";
       state.writing.draft[name] = target.value;
+      return;
+    }
+
+    if (
+      target.matches("[data-error-input]") &&
+      state.errors &&
+      (state.errors.stage === "diagnostic" || state.errors.stage === "chain") &&
+      !state.errors.checked
+    ) {
+      const name = ["inf", "past", "pp"].includes(target.name) ? target.name : "past";
+      state.errors.draft[name] = target.value;
     }
   }
 
   function handleSubmit(event) {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement) || form.id !== "writing-form") return;
-    event.preventDefault();
-    finishWritingCheck(false);
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.id === "writing-form") {
+      event.preventDefault();
+      finishWritingCheck(false);
+      return;
+    }
+    if (form.id === "errors-form") {
+      event.preventDefault();
+      finishErrorCheck(false);
+    }
   }
 
   function handleKeydown(event) {
@@ -3191,6 +3847,19 @@
         nextWriting();
       }
     }
+
+    if (
+      state.mode === "errors" &&
+      panelId === "panel-errors" &&
+      state.errors &&
+      (state.errors.stage === "diagnostic" || state.errors.stage === "chain") &&
+      state.errors.checked &&
+      event.key === "Enter" &&
+      !interactive
+    ) {
+      event.preventDefault();
+      nextErrors();
+    }
   }
 
   function bindEvents() {
@@ -3248,6 +3917,8 @@
       state.tripleStreakBest = fresh.tripleStreakBest;
       state.writeBest = fresh.writeBest;
       state.writeStreakBest = fresh.writeStreakBest;
+      state.errorData = fresh.errorData;
+      resetErrors();
       syncFlashcardFlip();
       renderAll();
     });
@@ -3258,6 +3929,7 @@
     resetQuiz();
     resetTriples();
     resetWriting();
+    resetErrors();
     startStudy("learn");
     bindEvents();
     renderAll();
