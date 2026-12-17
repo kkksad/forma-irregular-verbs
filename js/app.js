@@ -71,7 +71,7 @@
     },
     write: {
       label: "Письмо",
-      hint: "Впишите две формы по инфинитиву и переводу.",
+      hint: "Впишите три формы по русскому слову.",
     },
     dictionary: {
       label: "Словарь",
@@ -2040,7 +2040,7 @@
   // Writing
   // ---------------------------------------------------------------------------
   function blankWritingDraft() {
-    return { past: "", pp: "" };
+    return { inf: "", past: "", pp: "" };
   }
 
   function resetWriting() {
@@ -2051,6 +2051,7 @@
       correct: 0,
       wrong: [],
       checked: false,
+      infOk: false,
       pastOk: false,
       ppOk: false,
       draft: blankWritingDraft(),
@@ -2068,13 +2069,14 @@
       correct: 0,
       wrong: [],
       checked: false,
+      infOk: false,
       pastOk: false,
       ppOk: false,
       draft: blankWritingDraft(),
     };
 
     renderWriting({ focusInput: true });
-    announce(`Письменная практика начата. ${picked.length} слов.`);
+    announce(`Письменная практика начата. ${picked.length} глаголов.`);
   }
 
   function currentWritingVerb() {
@@ -2094,11 +2096,11 @@
       <div class="practice-start">
         <div class="practice-copy">
           <p class="eyebrow">Письмо · ${WRITE_LENGTH} глаголов</p>
-          <h3>Соберите формы по памяти.</h3>
-          <p class="practice-lead">Вы увидите инфинитив и перевод. Впишите Past Simple и Participle II — регистр и лишние пробелы не важны. Если форма не вспоминается, честно нажмите «Не помню».</p>
+          <h3>Напишите три формы по русскому слову.</h3>
+          <p class="practice-lead">Вы увидите только русское слово. Впишите Infinitive, Past Simple и Participle II — регистр и лишние пробелы не важны. Если форма не вспоминается, честно нажмите «Не помню».</p>
           <div class="practice-chips">
             <span class="practice-chip">${icon("spark")} ${escapeHtml(range.label)}</span>
-            <span class="practice-chip">${icon("spark")} 2 формы</span>
+            <span class="practice-chip">${icon("spark")} 3 формы</span>
             <span class="practice-chip">${icon("spark")} Проверка сразу</span>
           </div>
           <div class="practice-best ${hasBest ? "" : "is-empty"}">
@@ -2110,16 +2112,17 @@
               Начать письмо
               ${icon("arrow-right")}
             </button>
-            <span class="practice-note">10 слов · примерно 4 минуты</span>
+            <span class="practice-note">10 глаголов · примерно 5 минут</span>
           </div>
         </div>
         <div class="practice-visual" data-kind="write" aria-hidden="true">
           <div>
             <span class="visual-kicker">Письмо</span>
-            <strong class="visual-number">2</strong>
+            <strong class="visual-number">3</strong>
             <span class="visual-caption">формы<br>на каждый глагол</span>
           </div>
           <div class="visual-stack">
+            <span class="visual-field"><span>Infinitive</span><i></i></span>
             <span class="visual-field"><span>Past Simple</span><i></i></span>
             <span class="visual-field"><span>Participle II</span><i></i></span>
           </div>
@@ -2137,9 +2140,15 @@
     const progress = Math.round(((writing.index + (checked ? 1 : 0)) / total) * 100);
     const nextLabel = number >= total ? "Показать результат" : "Следующее слово";
 
+    const infValue = escapeHtml(writing.draft.inf);
     const pastValue = escapeHtml(writing.draft.past);
     const ppValue = escapeHtml(writing.draft.pp);
 
+    const infMark = checked
+      ? `<span class="field-mark is-visible ${writing.infOk ? "is-correct" : "is-wrong"}">${icon(
+          writing.infOk ? "check" : "close"
+        )}</span>`
+      : `<span class="field-mark"></span>`;
     const pastMark = checked
       ? `<span class="field-mark is-visible ${writing.pastOk ? "is-correct" : "is-wrong"}">${icon(
           writing.pastOk ? "check" : "close"
@@ -2151,15 +2160,18 @@
         )}</span>`
       : `<span class="field-mark"></span>`;
 
+    const allCorrect = writing.infOk && writing.pastOk && writing.ppOk;
     const feedback = checked
       ? `
-        <div class="feedback writing-feedback ${writing.pastOk && writing.ppOk ? "is-correct" : "is-wrong"}" role="status">
-          <span class="feedback-icon">${icon(writing.pastOk && writing.ppOk ? "check" : "close")}</span>
+        <div class="feedback writing-feedback ${allCorrect ? "is-correct" : "is-wrong"}" role="status">
+          <span class="feedback-icon">${icon(allCorrect ? "check" : "close")}</span>
           <div>
             <p class="feedback-title">${
-              writing.pastOk && writing.ppOk
-                ? "Обе формы верны."
-                : `Правильный ответ: ${escapeHtml(verb.past)} / ${escapeHtml(verb.pp)}`
+              allCorrect
+                ? "Все три формы верны."
+                : `Правильный ответ: ${escapeHtml(verb.inf)} / ${escapeHtml(verb.past)} / ${escapeHtml(
+                    verb.pp
+                  )}`
             }</p>
             <p class="feedback-detail">${escapeHtml(verbLine(verb))}</p>
           </div>
@@ -2193,24 +2205,45 @@
         <div class="quiz-top">
           <div>
             <span class="quiz-kicker">Письменная практика</span>
-            <h3>Вспомните две формы</h3>
+            <h3>Напишите три формы</h3>
           </div>
           <span class="quiz-counter">Слово ${number} из ${total}</span>
         </div>
         <div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>
 
-        <div class="writing-prompt">
+        <div class="writing-prompt is-word-only">
           <div>
-            <span class="card-label">Infinitive</span>
-            <h3 class="writing-prompt-main">${escapeHtml(verb.inf)}</h3>
-            <p class="writing-prompt-tr">${escapeHtml(verb.infTr)}</p>
-            <p class="writing-prompt-translation">${escapeHtml(verb.translation)}</p>
+            <span class="card-label">Русское слово</span>
+            <h3 class="writing-prompt-word" lang="ru">${escapeHtml(verb.translation)}</h3>
           </div>
-          ${audioButton(verb.inf, `Произнести ${verb.inf}`)}
         </div>
 
         <form class="writing-form" id="writing-form" novalidate autocomplete="off">
           <div class="writing-fields">
+            <div class="field">
+              <label for="write-inf">Infinitive</label>
+              <div class="field-input-wrap">
+                <input
+                  id="write-inf"
+                  name="inf"
+                  type="text"
+                  value="${infValue}"
+                  placeholder="Впишите форму"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  data-write-input
+                  ${checked ? "disabled" : ""}
+                  class="${checked ? (writing.infOk ? "is-correct" : "is-wrong") : ""}"
+                >
+                ${infMark}
+              </div>
+              ${
+                checked && !writing.infOk
+                  ? `<p class="field-note">Верно: ${escapeHtml(verb.inf)} ${escapeHtml(verb.infTr)}</p>`
+                  : ""
+              }
+            </div>
             <div class="field">
               <label for="write-past">Past Simple</label>
               <div class="field-input-wrap">
@@ -2272,7 +2305,7 @@
     if (score === total) {
       return {
         title: "Идеально. Формы на месте.",
-        text: `Все ${total} слов написаны без ошибок. Отличный повод вернуться к карточкам и отметить уверенно знакомые глаголы.`,
+        text: `Все ${total} глаголов написаны без ошибок. Отличный повод вернуться к карточкам и отметить уверенно знакомые глаголы.`,
       };
     }
     if (ratio >= 0.8) {
@@ -2348,7 +2381,7 @@
 
     if (state.writing.stage === "playing") {
       panel.innerHTML = writingPlayingHTML();
-      if (options.focusInput) focusAfterRender("#write-past");
+      if (options.focusInput) focusAfterRender("#write-inf");
       if (options.focusNext) focusAfterRender('#panel-write [data-action="write-next"]');
       return;
     }
@@ -2365,24 +2398,31 @@
     if (!verb) return;
 
     if (!revealed) {
+      const infValue = writing.draft.inf;
       const pastValue = writing.draft.past;
       const ppValue = writing.draft.pp;
-      if (!pastValue.trim() || !ppValue.trim()) {
-        showToast("Впишите обе формы");
-        const emptyInput = !pastValue.trim() ? $("#write-past") : $("#write-pp");
+      if (!infValue.trim() || !pastValue.trim() || !ppValue.trim()) {
+        showToast("Впишите все три формы");
+        const emptyInput = !infValue.trim()
+          ? $("#write-inf")
+          : !pastValue.trim()
+            ? $("#write-past")
+            : $("#write-pp");
         if (emptyInput) emptyInput.focus();
         return;
       }
 
+      writing.infOk = isFormCorrect(infValue, verb.inf);
       writing.pastOk = isFormCorrect(pastValue, verb.past);
       writing.ppOk = isFormCorrect(ppValue, verb.pp);
     } else {
+      writing.infOk = false;
       writing.pastOk = false;
       writing.ppOk = false;
     }
 
     writing.checked = true;
-    const allCorrect = writing.pastOk && writing.ppOk;
+    const allCorrect = writing.infOk && writing.pastOk && writing.ppOk;
 
     if (allCorrect) {
       writing.correct += 1;
@@ -2393,10 +2433,10 @@
     renderWriting({ focusNext: true });
     announce(
       revealed
-        ? `Правильный ответ: ${verb.past}, ${verb.pp}.`
+        ? `Правильный ответ: ${verb.inf}, ${verb.past}, ${verb.pp}.`
         : allCorrect
-        ? "Обе формы верны."
-        : `Правильный ответ: ${verb.past}, ${verb.pp}.`
+        ? "Все три формы верны."
+        : `Правильный ответ: ${verb.inf}, ${verb.past}, ${verb.pp}.`
     );
   }
 
@@ -2407,6 +2447,7 @@
     if (writing.index + 1 < writing.queue.length) {
       writing.index += 1;
       writing.checked = false;
+      writing.infOk = false;
       writing.pastOk = false;
       writing.ppOk = false;
       writing.draft = blankWritingDraft();
@@ -2857,7 +2898,7 @@
     }
 
     if (target.matches("[data-write-input]") && state.writing && state.writing.stage === "playing") {
-      const name = target.name === "pp" ? "pp" : "past";
+      const name = ["inf", "past", "pp"].includes(target.name) ? target.name : "past";
       state.writing.draft[name] = target.value;
     }
   }

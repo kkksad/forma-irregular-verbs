@@ -5607,3 +5607,48 @@ body[data-trainer="past"] .header-actions {
     flex: 1 1 auto;
   }
 }
+
+/* Irregular writing: Russian word → three forms */
+.writing-prompt.is-word-only {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.writing-prompt-word {
+  max-width: 100%;
+  margin: 4px 0 7px;
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 4.4vw, 4rem);
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  overflow-wrap: anywhere;
+}
+
+.writing-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 760px) {
+  .writing-prompt-word {
+    font-size: clamp(2rem, 9vw, 3rem);
+  }
+
+  .writing-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .writing-fields .field:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 520px) {
+  .writing-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .writing-fields .field:last-child {
+    grid-column: auto;
+  }
+}

@@ -31,12 +31,18 @@ async function seedStorage(page, overrides) {
 }
 
 async function verbFromPrompt(page) {
-  const inf = (await page.locator("#panel-write .writing-prompt-main").innerText()).trim();
+  const translation = (await page.locator("#panel-write .writing-prompt-word").innerText()).trim();
   return page.evaluate((needle) => {
-    const verb = window.FORMA_VERBS.find((item) => item.inf === needle);
+    const verb = window.FORMA_VERBS.find((item) => item.translation === needle);
+    if (!verb) return null;
     const first = (value) => value.split("/")[0].split(",")[0].trim();
-    return { inf: verb.inf, past: first(verb.past), pp: first(verb.pp) };
-  }, inf);
+    return {
+      inf: first(verb.inf),
+      past: first(verb.past),
+      pp: first(verb.pp),
+      translation: verb.translation,
+    };
+  }, translation);
 }
 
 test("loads the complete 88-verb dataset and core UI", async ({ page }) => {
@@ -156,7 +162,7 @@ test("answers a full quiz round and stores the best score", async ({ page }) => 
   expect(errors).toEqual([]);
 });
 
-test("checks a full writing round and stores the best score", async ({ page }) => {
+test("checks a full writing round with three forms and stores the best score", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/");
   await page.locator("#tab-write").click();
@@ -164,10 +170,12 @@ test("checks a full writing round and stores the best score", async ({ page }) =
 
   for (let index = 0; index < 10; index += 1) {
     const verb = await verbFromPrompt(page);
+    expect(verb).not.toBeNull();
+    await page.locator("#write-inf").fill(verb.inf);
     await page.locator("#write-past").fill(verb.past);
     await page.locator("#write-pp").fill(verb.pp);
     await page.locator("#write-check").click();
-    await expect(page.locator("#panel-write .writing-feedback")).toContainText("Обе формы верны");
+    await expect(page.locator("#panel-write .writing-feedback")).toContainText("Все три формы верны");
     await page.locator('[data-action="write-next"]').click();
   }
 
@@ -177,20 +185,35 @@ test("checks a full writing round and stores the best score", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test("writing validation, answer normalization and reveal", async ({ page }) => {
+test("writing validation, Russian-only prompt, normalization and reveal", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/");
   await page.locator("#tab-write").click();
   await page.locator('[data-action="write-start"]').click();
 
-  await page.locator("#write-past").press("Enter");
-  await expect(page.locator("#toast")).toContainText("Впишите обе формы");
-
   const verb = await verbFromPrompt(page);
+  expect(verb).not.toBeNull();
+  const prompt = page.locator("#panel-write .writing-prompt");
+  await expect(prompt.locator(".card-label")).toHaveText("Русское слово");
+  await expect(prompt.locator(".writing-prompt-word")).toHaveText(verb.translation);
+  await expect(prompt.locator(".writing-prompt-main")).toHaveCount(0);
+  await expect(prompt.locator(".audio-button")).toHaveCount(0);
+  expect(await prompt.innerText()).not.toContain(verb.inf);
+  await expect(page.locator("#panel-write .writing-fields input")).toHaveCount(3);
+  await expect(page.locator("#panel-write .writing-fields label")).toHaveText([
+    "Infinitive",
+    "Past Simple",
+    "Participle II",
+  ]);
+
+  await page.locator("#write-inf").press("Enter");
+  await expect(page.locator("#toast")).toContainText("Впишите все три формы");
+
+  await page.locator("#write-inf").fill(`  ${verb.inf.toUpperCase()}  `);
   await page.locator("#write-past").fill(`  ${verb.past.toUpperCase()}  `);
   await page.locator("#write-pp").fill(verb.pp.toUpperCase());
   await page.locator("#write-check").click();
-  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Обе формы верны");
+  await expect(page.locator("#panel-write .writing-feedback")).toContainText("Все три формы верны");
   await page.locator('[data-action="write-next"]').click();
 
   await page.locator('[data-action="write-reveal"]').click();
@@ -299,6 +322,16 @@ test("main views pass an axe accessibility check, including color contrast", asy
   await page.locator('#panel-cards [data-action="study-flip"]').click();
   await audit();
   await page.locator("#tab-dictionary").click();
+  await audit();
+  await page.locator("#tab-write").click();
+  await audit();
+  await page.locator('#panel-write [data-action="write-start"]').click();
+  await audit();
+  const verb = await verbFromPrompt(page);
+  await page.locator("#write-inf").fill(verb.inf);
+  await page.locator("#write-past").fill(verb.past);
+  await page.locator("#write-pp").fill(verb.pp);
+  await page.locator("#write-check").click();
   await audit();
   expect(errors).toEqual([]);
 });
