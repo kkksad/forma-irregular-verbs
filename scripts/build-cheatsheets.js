@@ -11,6 +11,7 @@ const { pathToFileURL } = require("url");
 const ROOT = path.resolve(__dirname, "..");
 const HTML_PATH = path.join(ROOT, "cheatsheets.html");
 const MINI_HTML_PATH = path.join(ROOT, "mini-cheatsheet.html");
+const POCKET_HTML_PATH = path.join(ROOT, "pocket-cards.html");
 const PDF_DIR = path.join(ROOT, "docs", "cheatsheets");
 
 function escapeHtml(value) {
@@ -289,15 +290,17 @@ function buildHtml(sections) {
       <div class="screen-intro-copy">
         <p class="eyebrow">FORMA · печать</p>
         <h1>Шпоры для печати</h1>
-        <p class="screen-lead">Мини-шпора на одной странице A4 landscape или подробные листы на пять страниц: 88 неправильных глаголов, Academic English и Past Tenses. Печатайте без полей и с включённым фоном — или скачайте готовые PDF.</p>
+        <p class="screen-lead">Мини-шпора на одной странице A4, разрезные карточки A6 или подробные листы на пять страниц: 88 неправильных глаголов, Academic English и Past Tenses. Печатайте без полей и с включённым фоном — или скачайте готовые PDF.</p>
         <div class="pdf-list" aria-label="Скачать PDF">
           <a class="pdf-link pdf-link-primary" href="docs/cheatsheets/forma-mini-cheatsheet.pdf">Мини-шпора · 1 стр.</a>
+          <a class="pdf-link" href="docs/cheatsheets/forma-pocket-cards.pdf">Карманные карточки · 6 шт.</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-all-cheatsheets.pdf">Все шпоры · 5 стр.</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-irregular-verbs.pdf">Irregular verbs</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-academic-english.pdf">Academic English</a>
           <a class="pdf-link" href="docs/cheatsheets/forma-past-tenses.pdf">Past Tenses</a>
         </div>
         <a class="mini-page-link" href="mini-cheatsheet.html">Открыть мини-шпору на странице ↗</a>
+        <a class="mini-page-link" href="pocket-cards.html">Открыть карманные шпоры ↗</a>
       </div>
       <div class="screen-note">
         <span class="screen-note-mark">A4</span>
@@ -465,6 +468,188 @@ function buildMiniHtml({ verbs, academic, past }) {
 `;
 }
 
+function pocketIrregularEntry(verb) {
+  return `<div class="pc-iv-entry">
+    <span class="pc-iv-num">${verb.number}</span>
+    <div>
+      <div class="pc-iv-forms"><strong>${escapeHtml(verb.inf)}</strong><span class="sep"> — </span>${escapeHtml(verb.past)}<span class="sep"> — </span>${escapeHtml(verb.pp)}</div>
+      <div class="pc-iv-ru">${escapeHtml(verb.translation)}</div>
+    </div>
+  </div>`;
+}
+
+function pocketAcademicEntry(card) {
+  return `<div class="pc-ac-entry">
+    <div class="pc-ac-line">
+      <strong class="pc-ac-word">${escapeHtml(card.front)}</strong>
+      <span class="pc-ac-ru">${escapeHtml(card.answer2)}</span>
+    </div>
+    <p class="pc-ac-def">${escapeHtml(card.answer)}</p>
+    <p class="pc-ac-example">${escapeHtml(card.example)}</p>
+  </div>`;
+}
+
+function pocketCard({ id, title, kicker, count, children, single = false }) {
+  return `<article class="pocket-card" data-card="${id}" aria-labelledby="${id}-title">
+    <header class="pc-head">
+      <div class="pc-brand">
+        ${brandMark()}
+        <span class="pc-brand-word">forma</span>
+      </div>
+      <span class="pc-count">${escapeHtml(count)}</span>
+    </header>
+    <div class="pc-title-row">
+      <h2 class="pc-title" id="${id}-title">${escapeHtml(title)}</h2>
+      <span class="pc-kicker">${escapeHtml(kicker)}</span>
+    </div>
+    <div class="pc-list${single ? " pc-list--single" : ""}">${children}</div>
+    <footer class="pc-foot"><span>FORMA</span><span>A6 · pocket</span></footer>
+  </article>`;
+}
+
+function pocketColumns(items, render, columns = 2) {
+  return splitColumns(items, columns)
+    .map((column) => `<div class="pc-col">${column.map(render).join("")}</div>`)
+    .join("");
+}
+
+function pocketSheet(group, cards, label) {
+  return `<div class="sheet-wrap">
+    <p class="sheet-label screen-only">${escapeHtml(label)}</p>
+    <div class="cut-sheet" data-group="${group}">${cards.join("")}</div>
+  </div>`;
+}
+
+function buildPocketHtml({ verbs, academic }) {
+  const part1 = verbs.filter((verb) => verb.part === "part1");
+  const part2 = verbs.filter((verb) => verb.part === "part2");
+  const card1 = part1.filter((verb) => verb.number <= 20);
+  const card2 = part1.filter((verb) => verb.number > 20);
+  const card3 = part2.filter((verb) => verb.number <= 100);
+  const card4 = part2.filter((verb) => verb.number > 100);
+  const academicCards = academic.cards.items;
+  const unit1 = academicCards.filter((card) => card.unit === "unit1");
+  const unit3 = academicCards.filter((card) => card.unit === "unit3");
+
+  const irregularCards = [
+    pocketCard({
+      id: "irregular-1",
+      title: "1–20",
+      kicker: "Irregular verbs",
+      count: `${card1.length} глаголов`,
+      children: pocketColumns(card1, pocketIrregularEntry, 1),
+      single: true,
+    }),
+    pocketCard({
+      id: "irregular-2",
+      title: "21–40",
+      kicker: "Irregular verbs",
+      count: `${card2.length} глаголов`,
+      children: pocketColumns(card2, pocketIrregularEntry, 1),
+      single: true,
+    }),
+    pocketCard({
+      id: "irregular-3",
+      title: "81–100",
+      kicker: "Irregular verbs",
+      count: `${card3.length} глаголов · № 90 нет`,
+      children: pocketColumns(card3, pocketIrregularEntry, 1),
+      single: true,
+    }),
+    pocketCard({
+      id: "irregular-4",
+      title: "101–129",
+      kicker: "Irregular verbs",
+      count: `${card4.length} глаголов`,
+      children: pocketColumns(card4, pocketIrregularEntry),
+    }),
+  ];
+
+  const academicCardsHtml = [
+    pocketCard({
+      id: "academic-1",
+      title: "Unit 1",
+      kicker: "Academic English",
+      count: `${unit1.length} слов`,
+      children: pocketColumns(unit1, pocketAcademicEntry),
+    }),
+    pocketCard({
+      id: "academic-3",
+      title: "Unit 3",
+      kicker: "Academic English",
+      count: `${unit3.length} слов`,
+      children: pocketColumns(unit3, pocketAcademicEntry),
+    }),
+  ];
+
+  return `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3efe5">
+  <title>Карманные шпоры — FORMA</title>
+  <meta name="description" content="Разрезные карманные шпоры FORMA: четыре карточки по неправильным глаголам и две по Academic English. A6, два листа A4.">
+  <link rel="canonical" href="https://forma-irregular-verbs.vercel.app/pocket-cards">
+  <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/cheatsheets.css">
+  <link rel="stylesheet" href="css/pocket-cards.css">
+</head>
+<body class="pocket-page">
+  <header class="print-toolbar screen-only">
+    <a class="toolbar-brand" href="index.html" aria-label="FORMA — на главную">
+      ${brandMark()}
+      <span class="toolbar-brand-word">forma</span>
+    </a>
+    <a class="pocket-back-link" href="cheatsheets.html">← Все шпоры</a>
+    <div class="toolbar-actions">
+      <a class="toolbar-pdf" href="docs/cheatsheets/forma-pocket-cards.pdf">PDF</a>
+      <button class="toolbar-print" type="button" data-print>Печать</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="screen-intro screen-only">
+      <div class="screen-intro-copy">
+        <p class="eyebrow">FORMA · печать</p>
+        <h1>Карманные шпоры</h1>
+        <p class="screen-lead">Шесть карточек A6 на двух листах A4: глаголы 1–20, 21–40, 81–100 и 101–129, затем Academic English Unit 1 и Unit 3. Режьте по пунктирным линиям.</p>
+        <div class="pdf-list" aria-label="Скачать PDF">
+          <a class="pdf-link pdf-link-primary" href="docs/cheatsheets/forma-pocket-cards.pdf">Все карточки · PDF</a>
+          <a class="pdf-link" href="docs/cheatsheets/forma-pocket-irregular.pdf">Только глаголы</a>
+          <a class="pdf-link" href="docs/cheatsheets/forma-pocket-academic.pdf">Только Academic</a>
+        </div>
+      </div>
+      <div class="screen-note">
+        <span class="screen-note-mark">A6</span>
+        <span>6 карточек<br>2 листа A4</span>
+      </div>
+    </div>
+
+    <div class="pocket-sheets">
+      ${pocketSheet("irregular", irregularCards, "Лист 1 · Irregular verbs")}
+      ${pocketSheet("academic", academicCardsHtml, "Лист 2 · Academic English")}
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const only = new URLSearchParams(location.search).get("sheet");
+      if (["irregular", "academic"].includes(only)) {
+        document.querySelectorAll(".sheet-wrap").forEach((wrap) => {
+          const sheet = wrap.querySelector(".cut-sheet");
+          if (sheet && sheet.dataset.group !== only) wrap.remove();
+        });
+      }
+      const printButton = document.querySelector("[data-print]");
+      if (printButton) printButton.addEventListener("click", () => window.print());
+    })();
+  </script>
+</body>
+</html>
+`;
+}
+
 async function buildPdfs() {
   fs.mkdirSync(PDF_DIR, { recursive: true });
   const { chromium } = require("@playwright/test");
@@ -519,6 +704,36 @@ async function buildMiniPdf() {
   }
 }
 
+async function buildPocketPdfs() {
+  const { chromium } = require("@playwright/test");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const fileUrl = pathToFileURL(POCKET_HTML_PATH).href;
+  const outputs = [
+    { sheet: null, file: "forma-pocket-cards.pdf" },
+    { sheet: "irregular", file: "forma-pocket-irregular.pdf" },
+    { sheet: "academic", file: "forma-pocket-academic.pdf" },
+  ];
+  try {
+    for (const output of outputs) {
+      const page = await browser.newPage();
+      const query = output.sheet ? `?sheet=${output.sheet}` : "";
+      await page.goto(`${fileUrl}${query}`, { waitUntil: "load" });
+      await page.evaluate(() => document.fonts.ready);
+      await page.emulateMedia({ media: "print" });
+      await page.pdf({
+        path: path.join(PDF_DIR, output.file),
+        format: "A4",
+        printBackground: true,
+        preferCSSPageSize: true,
+        margin: { top: "0", right: "0", bottom: "0", left: "0" },
+      });
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   const { sections, counts } = buildSections();
   fs.writeFileSync(HTML_PATH, buildHtml(sections), "utf8");
@@ -528,12 +743,18 @@ async function main() {
     past: loadTrainerConfig("js/trainer-past.js"),
   };
   fs.writeFileSync(MINI_HTML_PATH, buildMiniHtml(miniData), "utf8");
+  const pocketData = {
+    verbs: miniData.verbs,
+    academic: miniData.academic,
+  };
+  fs.writeFileSync(POCKET_HTML_PATH, buildPocketHtml(pocketData), "utf8");
   console.log(
-    `cheatsheets.html + mini-cheatsheet.html: ${counts.verbs} verbs, ${counts.academic} academic cards, ${counts.past} past rules`
+    `cheatsheets.html + mini-cheatsheet.html + pocket-cards.html: ${counts.verbs} verbs, ${counts.academic} academic cards, ${counts.past} past rules`
   );
   if (!process.argv.includes("--no-pdf")) {
     await buildPdfs();
     await buildMiniPdf();
+    await buildPocketPdfs();
     console.log(`PDFs written to ${path.relative(ROOT, PDF_DIR)}/`);
   }
 }

@@ -1,0 +1,312 @@
+/* ==========================================================================
+   FORMA — cut-out A6 pocket cheat sheets
+   ========================================================================== */
+:root {
+  --ink: #171b14;
+  --muted: #5f6658;
+  --muted-soft: #8b907f;
+  --paper: #fffdf8;
+  --canvas: #e9e4d7;
+  --line: rgba(23, 27, 20, 0.16);
+  --line-soft: rgba(23, 27, 20, 0.085);
+  --line-strong: rgba(23, 27, 20, 0.28);
+  --acid: #dff266;
+  --orange: #ff6a3d;
+  --orange-ink: #b6421b;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Prata", "Times New Roman", Georgia, serif;
+}
+
+body.pocket-page {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body.pocket-page a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.pocket-back-link {
+  padding: 8px 10px;
+  color: var(--muted);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.pocket-back-link:hover {
+  color: var(--ink);
+  background: rgba(255, 253, 248, 0.8);
+}
+
+.pocket-sheets {
+  padding: 0 0 60px;
+}
+
+.sheet-wrap {
+  width: 210mm;
+  margin: 0 auto 26px;
+  break-after: page;
+  page-break-after: always;
+}
+
+.sheet-wrap:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+
+.sheet-label {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cut-sheet {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  width: 210mm;
+  height: 297mm;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: 0 24px 60px -34px rgba(23, 27, 20, 0.42);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.pocket-card {
+  display: flex;
+  flex-direction: column;
+  width: 105mm;
+  height: 148.5mm;
+  min-width: 0;
+  padding: 4.5mm 4mm 3mm;
+  overflow: hidden;
+  background: var(--paper);
+  border: 0.2mm dashed var(--line-strong);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.pc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 2mm;
+  padding-bottom: 1.4mm;
+  border-bottom: 0.15mm solid var(--line);
+  color: var(--muted);
+  font-size: 5.2pt;
+  font-weight: 750;
+}
+
+.pc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5mm;
+  color: var(--ink);
+}
+
+.pc-brand .sheet-mark {
+  width: 4.6mm;
+  height: 4.6mm;
+}
+
+.pc-brand-word {
+  font-family: var(--font-display);
+  font-size: 7.6pt;
+  line-height: 1;
+}
+
+.pc-count {
+  text-align: right;
+}
+
+.pc-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex: none;
+  gap: 2mm;
+  margin: 1.6mm 0 1.4mm;
+}
+
+.pc-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16pt;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.pc-kicker {
+  color: var(--muted);
+  font-size: 4.9pt;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-align: right;
+  text-transform: uppercase;
+}
+
+.pc-list {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 2.1mm;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pc-list--single {
+  grid-template-columns: 1fr;
+}
+
+.pc-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pc-iv-entry {
+  display: grid;
+  grid-template-columns: 4.1mm minmax(0, 1fr);
+  column-gap: 0.8mm;
+  padding: 0.34mm 0;
+  border-bottom: 0.1mm solid var(--line-soft);
+}
+
+.pc-iv-num {
+  padding-top: 0.2mm;
+  color: var(--orange-ink);
+  font-size: 5pt;
+  font-weight: 850;
+  line-height: 1.3;
+}
+
+.pc-iv-forms {
+  color: var(--ink);
+  font-size: 6pt;
+  line-height: 1.2;
+}
+
+.pc-iv-forms strong {
+  font-weight: 850;
+}
+
+.pc-iv-forms .sep {
+  color: var(--muted-soft);
+}
+
+.pc-iv-ru {
+  margin-top: 0.2mm;
+  color: var(--muted);
+  font-size: 5.2pt;
+  line-height: 1.18;
+}
+
+.pc-ac-entry {
+  padding: 0.8mm 0;
+  border-bottom: 0.1mm solid var(--line-soft);
+}
+
+.pc-ac-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25mm 0.8mm;
+}
+
+.pc-ac-word {
+  font-size: 6pt;
+  font-weight: 850;
+}
+
+.pc-ac-ru {
+  color: var(--muted);
+  font-size: 5.1pt;
+}
+
+.pc-ac-def {
+  margin: 0.2mm 0 0;
+  color: var(--ink);
+  font-size: 5.1pt;
+  line-height: 1.18;
+}
+
+.pc-ac-example {
+  margin: 0.15mm 0 0;
+  color: var(--muted);
+  font-size: 4.65pt;
+  font-style: italic;
+  line-height: 1.15;
+}
+
+.pc-foot {
+  display: flex;
+  justify-content: space-between;
+  flex: none;
+  margin-top: 1mm;
+  padding-top: 1mm;
+  color: var(--muted);
+  border-top: 0.15mm solid var(--line);
+  font-size: 4.8pt;
+  line-height: 1;
+}
+
+/* Screen only -------------------------------------------------------------- */
+@media screen {
+  .cut-sheet {
+    margin-bottom: 0;
+  }
+}
+
+/* Print -------------------------------------------------------------------- */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  html,
+  body.pocket-page {
+    background: #fff;
+  }
+
+  .pocket-sheets {
+    padding: 0;
+  }
+
+  .sheet-wrap {
+    margin: 0;
+  }
+
+  .sheet-label,
+  .screen-only {
+    display: none !important;
+  }
+
+  .cut-sheet {
+    box-shadow: none;
+  }
+}
+
+@media screen and (max-width: 900px) {
+  .pocket-sheets {
+    overflow-x: auto;
+    padding: 0 14px 32px;
+  }
+
+  .sheet-wrap {
+    margin-bottom: 18px;
+  }
+}

@@ -31,7 +31,7 @@ test("print cheat sheets include all datasets, PDF files and print controls", as
   const hrefs = await page
     .locator(".pdf-list a")
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs).toHaveLength(5);
+  expect(hrefs).toHaveLength(6);
   for (const href of hrefs) {
     const response = await page.request.get(`/${href}`);
     expect(response.ok()).toBeTruthy();
@@ -74,6 +74,64 @@ test("mini cheat sheet keeps all three datasets on one landscape page", async ({
   await page.emulateMedia({ media: "print" });
   await expect(page.locator(".print-toolbar")).toBeHidden();
   await expect(page.locator(".mini-screen-note")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("pocket cheat sheets cut into six A6 cards for the requested groups", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/pocket-cards.html", { waitUntil: "networkidle" });
+
+  await expect(page).toHaveTitle(/Карманные шпоры/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Карманные шпоры");
+  await expect(page.locator(".cut-sheet")).toHaveCount(2);
+  await expect(page.locator(".pocket-card")).toHaveCount(6);
+  await expect(page.locator(".pocket-card .pc-title")).toHaveText([
+    "1–20",
+    "21–40",
+    "81–100",
+    "101–129",
+    "Unit 1",
+    "Unit 3",
+  ]);
+  await expect(page.locator('.pocket-card[data-card="irregular-1"] .pc-iv-entry')).toHaveCount(20);
+  await expect(page.locator('.pocket-card[data-card="irregular-2"] .pc-iv-entry')).toHaveCount(20);
+  await expect(page.locator('.pocket-card[data-card="irregular-3"] .pc-iv-entry')).toHaveCount(19);
+  await expect(page.locator('.pocket-card[data-card="irregular-4"] .pc-iv-entry')).toHaveCount(29);
+  await expect(page.locator('.pocket-card[data-card="academic-1"] .pc-ac-entry')).toHaveCount(20);
+  await expect(page.locator('.pocket-card[data-card="academic-3"] .pc-ac-entry')).toHaveCount(19);
+  await expect(page.locator(".pc-iv-entry")).toHaveCount(88);
+  await expect(page.locator(".pc-ac-entry")).toHaveCount(39);
+  await expect(page.locator("main")).not.toContainText("Past Tenses");
+
+  const fits = await page.locator(".pocket-card").evaluateAll((cards) =>
+    cards.every((card) => {
+      const list = card.querySelector(".pc-list");
+      const lastEntry = [...card.querySelectorAll(".pc-iv-entry, .pc-ac-entry")].at(-1);
+      return (
+        list &&
+        lastEntry &&
+        lastEntry.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1
+      );
+    })
+  );
+  expect(fits).toBe(true);
+
+  for (const file of [
+    "forma-pocket-cards.pdf",
+    "forma-pocket-irregular.pdf",
+    "forma-pocket-academic.pdf",
+  ]) {
+    const response = await page.request.get(`/docs/cheatsheets/${file}`);
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()["content-type"]).toContain("pdf");
+  }
+
+  const axe = await new AxeBuilder({ page }).analyze();
+  expect(axe.violations.map((violation) => violation.id)).toEqual([]);
+
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".print-toolbar")).toBeHidden();
+  await expect(page.locator(".sheet-label").first()).toBeHidden();
   expect(errors).toEqual([]);
 });
 
