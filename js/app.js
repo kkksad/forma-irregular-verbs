@@ -33,6 +33,8 @@
     { key: "pp", label: "Participle II", trKey: "ppTr" },
   ];
   const ALL_FORM_NUMBERS = VERBS.map((verb) => verb.number);
+  const ERROR_SCOPE = "all";
+  const ERROR_FORMATS = ["write", "triples"];
   const VERB_BY_NUMBER = new Map(VERBS.map((verb) => [verb.number, verb]));
 
   const RANGE_META = {
@@ -75,7 +77,7 @@
     },
     errors: {
       label: "Ошибки",
-      hint: "1 полный прогон всех глаголов → цепочка только из ошибок.",
+      hint: "1 полный прогон всех 88 глаголов → цепочка ошибок; слово уходит после 10 правильных подряд.",
     },
     dictionary: {
       label: "Словарь",
@@ -133,12 +135,47 @@
         typeof entry.best === "number" && Number.isFinite(entry.best)
           ? Math.round(entry.best)
           : 0;
+      const streaks = {};
+      if (entry.streaks && typeof entry.streaks === "object") {
+        for (const number of numbers) {
+          const raw = entry.streaks[number] ?? entry.streaks[String(number)];
+          if (typeof raw === "number" && Number.isFinite(raw)) {
+            streaks[number] = Math.max(0, Math.min(10, Math.round(raw)));
+          }
+        }
+      }
       result[range] = {
         ran: true,
         numbers,
-        best: Math.max(0, Math.min(numbers.length, rawBest)),
+        best: Math.max(0, Math.min(9999, rawBest)),
+        streaks,
       };
     }
+
+    if (!result[ERROR_SCOPE]) {
+      const legacy = RANGE_KEYS.filter((range) => range !== ERROR_SCOPE)
+        .map((range) => result[range])
+        .filter(Boolean);
+      if (legacy.length) {
+        const numbers = [...new Set(legacy.flatMap((entry) => entry.numbers))].sort(
+          (a, b) => a - b
+        );
+        const streaks = {};
+        for (const entry of legacy) {
+          for (const [number, streak] of Object.entries(entry.streaks)) {
+            const key = Number(number);
+            streaks[key] = Math.max(streaks[key] || 0, streak);
+          }
+        }
+        result[ERROR_SCOPE] = {
+          ran: true,
+          numbers,
+          best: Math.max(0, ...legacy.map((entry) => entry.best)),
+          streaks,
+        };
+      }
+    }
+
     return result;
   }
 
@@ -153,6 +190,7 @@
       writeBest: {},
       writeStreakBest: {},
       errorData: {},
+      errorFormat: "write",
     };
 
     try {
@@ -174,6 +212,9 @@
         writeBest: sanitizeBests(parsed.writeBest),
         writeStreakBest: sanitizeStreaks(parsed.writeStreakBest),
         errorData: sanitizeErrorData(parsed.errorData),
+        errorFormat: ERROR_FORMATS.includes(parsed.errorFormat)
+          ? parsed.errorFormat
+          : fallback.errorFormat,
       };
     } catch (error) {
       return fallback;
@@ -192,6 +233,7 @@
     writeBest: persisted.writeBest,
     writeStreakBest: persisted.writeStreakBest,
     errorData: persisted.errorData,
+    errorFormat: persisted.errorFormat,
     study: null,
     quiz: null,
     triples: null,
@@ -217,6 +259,7 @@
           writeBest: state.writeBest,
           writeStreakBest: state.writeStreakBest,
           errorData: state.errorData,
+          errorFormat: state.errorFormat,
         })
       );
     } catch (error) {
@@ -602,7 +645,6 @@
     resetQuiz();
     resetTriples();
     resetWriting();
-    resetErrors();
     persistState();
     renderAll();
   }
@@ -2720,17 +2762,21 @@
       draft: blankErrorDraft(),
       streak: 0,
       bestStreak: 0,
+      mastered: false,
+      selected: [],
+      question: null,
     };
   }
 
   function errorRangeData() {
-    return state.errorData[state.range] || null;
+    return state.errorData[ERROR_SCOPE] || null;
   }
 
   function startErrorDiagnostic() {
-    const queue = shuffle(getRangeNumbers(state.range));
+    const queue = shuffle(ALL_FORM_NUMBERS);
     state.errors = {
       stage: "diagnostic",
+      format: state.errorFormat || "write",
       queue,
       index: 0,
       correct: 0,
@@ -2742,8 +2788,15 @@
       draft: blankErrorDraft(),
       streak: 0,
       bestStreak: 0,
+      mastered: false,
+      selected: [],
+      question: null,
     };
-    renderErrors({ focusInput: true });
+    prepareErrorQuestion();
+    renderErrors({
+      focusInput: state.errors.format !== "triples",
+      focusOption: state.errors.format === "triples",
+    });
     announce(`Полный прогон начат. ${pluralizeVerbs(queue.length)}.`);
   }
 
@@ -2752,6 +2805,7 @@
     if (!data || !data.numbers.length) return;
     state.errors = {
       stage: "chain",
+      format: state.errorFormat || "write",
       queue: [...data.numbers],
       index: 0,
       correct: 0,
@@ -2763,14 +2817,31 @@
       draft: blankErrorDraft(),
       streak: 0,
       bestStreak: data.best || 0,
+      mastered: false,
+      selected: [],
+      question: null,
     };
-    renderErrors({ focusInput: true });
+    prepareErrorQuestion();
+    renderErrors({
+      focusInput: state.errors.format !== "triples",
+      focusOption: state.errors.format === "triples",
+    });
     announce(`Цепочка ошибок начата. ${pluralizeVerbs(data.numbers.length)}.`);
   }
 
   function currentErrorVerb() {
     if (!state.errors || !state.errors.queue.length) return null;
     return getVerb(state.errors.queue[state.errors.index]);
+  }
+
+  function prepareErrorQuestion() {
+    const session = state.errors;
+    if (!session) return;
+    const verb = currentErrorVerb();
+    session.question =
+      session.format === "triples" && verb ? buildTripleQuestion(verb, VERBS) : null;
+    session.selected = [];
+    session.currentCorrect = false;
   }
 
   function errorStartHTML() {
@@ -2780,11 +2851,16 @@
     const best = data ? data.best : 0;
     const hasBest = best > 0;
     const hasErrors = errorCount > 0;
-    const range = RANGE_META[state.range];
+    const totalVerbs = ALL_FORM_NUMBERS.length;
+    const format = ERROR_FORMATS.includes(state.errorFormat)
+      ? state.errorFormat
+      : "write";
     const status = hasRun
       ? errorCount > 0
         ? `Ошибок в цепочке: <strong>${errorCount}</strong>`
-        : "Ошибок нет — отличный прогон"
+        : hasBest
+          ? "Ошибок нет — цепочка разобрана"
+          : "Ошибок нет — отличный прогон"
       : "Полный прогон ещё не запускался";
 
     const actions = hasErrors
@@ -2809,11 +2885,20 @@
         <div class="practice-copy">
           <p class="eyebrow">Ошибки · цепочка</p>
           <h3>Сначала прогон, потом цепочка ошибок.</h3>
-          <p class="practice-lead">Пройдите все ${pluralizeVerbs(range.count)} диапазона один раз. Слова, где ошиблись, попадут в отдельную цепочку. В цепочке верный ответ ведёт к следующему слову, а ошибка возвращает к первому.</p>
+          <p class="practice-lead">Пройдите все ${pluralizeVerbs(totalVerbs)} один раз: выберите формат — вписать формы или выбрать три из шести. Слова, где ошиблись, попадут в отдельную цепочку. Она идёт по кругу, пока не разберутся ошибки. Слово уходит из цепочки после 10 правильных ответов подряд, а первые слова за счёт возвратов к началу могут уйти раньше.</p>
           <div class="practice-chips">
-            <span class="practice-chip">${icon("spark")} ${escapeHtml(range.label)}</span>
+            <span class="practice-chip">${icon("spark")} Все 88 глаголов</span>
             <span class="practice-chip">${icon("spark")} 1 полный прогон</span>
             <span class="practice-chip">${icon("spark")} ошибки → цепочка</span>
+          </div>
+          <div class="error-format-row" role="group" aria-label="Формат ответа">
+            <span class="error-format-label">Формат</span>
+            <button type="button" class="error-format-button ${format === "write" ? "is-active" : ""}" data-action="errors-format" data-format="write" aria-pressed="${format === "write"}">
+              Письмо
+            </button>
+            <button type="button" class="error-format-button ${format === "triples" ? "is-active" : ""}" data-action="errors-format" data-format="triples" aria-pressed="${format === "triples"}">
+              3 формы
+            </button>
           </div>
           <div class="writing-bests">
             <div class="practice-best ${hasRun ? "" : "is-empty"}">
@@ -2830,18 +2915,20 @@
             </div>
           </div>
           <div class="practice-actions">${actions}</div>
-          <p class="practice-note">Один прогон — ${pluralizeVerbs(range.count)}. Ошибки попадут в цепочку.</p>
+          <p class="practice-note">Один прогон — 88 глаголов. Ошибки попадут в цепочку.</p>
         </div>
-        <div class="practice-visual" data-kind="write" aria-hidden="true">
+        <div class="practice-visual" data-kind="${format === "triples" ? "quiz" : "write"}" aria-hidden="true">
           <div>
             <span class="visual-kicker">Цепочка</span>
             <strong class="visual-number">${errorCount}</strong>
             <span class="visual-caption">ошибок<br>в цепочке</span>
           </div>
           <div class="visual-stack">
-            <span class="visual-field"><span>Infinitive</span><i></i></span>
-            <span class="visual-field"><span>Past Simple</span><i></i></span>
-            <span class="visual-field"><span>Participle II</span><i></i></span>
+            ${
+              format === "triples"
+                ? '<span class="visual-option"><i>1</i> Infinitive</span><span class="visual-option"><i>2</i> Past Simple</span><span class="visual-option"><i>3</i> Participle II</span>'
+                : '<span class="visual-field"><span>Infinitive</span><i></i></span><span class="visual-field"><span>Past Simple</span><i></i></span><span class="visual-field"><span>Participle II</span><i></i></span>'
+            }
           </div>
         </div>
       </div>
@@ -2850,6 +2937,7 @@
 
   function errorPlayingHTML() {
     const session = state.errors;
+    if (session.format === "triples") return errorTriplesPlayingHTML();
     const verb = currentErrorVerb();
     if (!verb) return errorStartHTML();
     const isChain = session.stage === "chain";
@@ -2858,15 +2946,15 @@
     const checked = session.checked;
     const allCorrect = session.infOk && session.pastOk && session.ppOk;
     const chainBroken = isChain && checked && !allCorrect;
+    const data = errorRangeData();
+    const wordStreak = isChain && data ? data.streaks?.[verb.number] || 0 : 0;
     const progress = isChain
       ? 0
       : Math.round(((session.index + (checked ? 1 : 0)) / total) * 100);
     const nextLabel = isChain
       ? chainBroken
         ? "С первого слова"
-        : number >= total
-          ? "Показать результат"
-          : "Следующее слово"
+        : "Следующее слово"
       : number >= total
         ? "Показать результат"
         : "Следующее слово";
@@ -2907,7 +2995,9 @@
             ${
               chainBroken
                 ? '<p class="writing-chain-note">Цепочка прервана — следующее слово будет первым.</p>'
-                : ""
+                : session.mastered
+                  ? '<p class="writing-chain-note">10 правильных подряд — слово убрано из цепочки.</p>'
+                  : ""
             }
           </div>
         </div>
@@ -2951,8 +3041,9 @@
           ${
             isChain
               ? `<div class="endless-stats" aria-label="Статистика цепочки ошибок" aria-live="polite">
-                  <span class="quiz-counter">Цепочка: ${session.streak} / ${total}</span>
+                  <span class="quiz-counter">Цепочка: ${session.streak}</span>
                   <span class="quiz-counter">Рекорд: ${session.bestStreak}</span>
+                  <span class="quiz-counter">Подряд: ${wordStreak} / 10</span>
                 </div>`
               : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
           }
@@ -3052,6 +3143,248 @@
     `;
   }
 
+  function errorTriplesPlayingHTML() {
+    const session = state.errors;
+    const verb = currentErrorVerb();
+    const question = session.question;
+    if (!verb || !question) return errorStartHTML();
+    const isChain = session.stage === "chain";
+    const total = session.queue.length;
+    const number = session.index + 1;
+    const checked = session.checked;
+    const selected = session.selected;
+    const data = errorRangeData();
+    const wordStreak = isChain && data ? data.streaks?.[verb.number] || 0 : 0;
+    const chainBroken = isChain && checked && !session.currentCorrect;
+    const progress = isChain
+      ? 0
+      : Math.round(((session.index + (checked ? 1 : 0)) / total) * 100);
+    const nextLabel = isChain
+      ? chainBroken
+        ? "С первого слова"
+        : "Следующее слово"
+      : number >= total
+        ? "Показать результат"
+        : "Следующее слово";
+
+    const optionsHTML = question.options
+      .map((option, index) => {
+        const isSelected = selected.includes(index);
+        const isCorrectOption = checked && option.isCorrect;
+        const isWrongSelected = checked && isSelected && !option.isCorrect;
+        const isMuted = checked && !option.isCorrect && !isSelected;
+        const locked = checked || (!isSelected && selected.length >= 3);
+        const classes = ["triple-option"];
+
+        if (isSelected) classes.push("is-selected");
+        if (isCorrectOption) classes.push("is-correct");
+        if (isWrongSelected) classes.push("is-wrong");
+        if (isMuted) classes.push("is-muted");
+
+        let marker = "";
+        if (checked) {
+          if (isCorrectOption) marker = `<span class="triple-mark">${icon("check")}</span>`;
+          else if (isWrongSelected) marker = `<span class="triple-mark">${icon("close")}</span>`;
+        } else if (isSelected) {
+          marker = `<span class="triple-mark">${icon("check")}</span>`;
+        }
+
+        return `
+          <button type="button" class="${classes.join(" ")}" data-action="errors-triple-toggle" data-option="${index}" data-role-key="${option.roleKey}" aria-pressed="${isSelected}" ${
+          locked ? "disabled" : ""
+        }>
+            <span class="triple-role">${escapeHtml(option.roleLabel)}</span>
+            <span class="triple-form">${escapeHtml(option.text)}</span>
+            ${marker}
+          </button>
+        `;
+      })
+      .join("");
+
+    const feedback = checked
+      ? `
+        <div class="feedback ${session.currentCorrect ? "is-correct" : "is-wrong"}" role="status">
+          <span class="feedback-icon">${icon(session.currentCorrect ? "check" : "close")}</span>
+          <div>
+            <p class="feedback-title">${
+              session.currentCorrect
+                ? "Верно! Все три формы выбраны правильно."
+                : "Не совсем."
+            }</p>
+            <p class="feedback-detail">${escapeHtml(
+              session.currentCorrect
+                ? `${verb.inf} — ${verb.past} — ${verb.pp} · ${verb.translation}`
+                : `Правильные формы: ${verb.inf} — ${verb.past} — ${verb.pp}. ${verb.translation}`
+            )}</p>
+            ${
+              chainBroken
+                ? '<p class="writing-chain-note">Цепочка прервана — следующее слово будет первым.</p>'
+                : session.mastered
+                  ? '<p class="writing-chain-note">10 правильных подряд — слово убрано из цепочки.</p>'
+                  : ""
+            }
+          </div>
+        </div>
+      `
+      : "";
+
+    const actions = checked
+      ? `
+        <div class="quiz-actions">
+          <p class="quiz-shortcut-note"><kbd>Enter</kbd> — дальше</p>
+          <button type="button" class="btn btn-primary" data-action="errors-next">
+            ${nextLabel}
+            ${icon("arrow-right")}
+          </button>
+        </div>
+      `
+      : `
+        <div class="quiz-actions">
+          <p class="quiz-shortcut-note">Выберите ровно три варианта</p>
+          <button type="button" class="btn btn-primary" data-action="errors-triple-check" ${
+            selected.length === 3 ? "" : "disabled"
+          }>
+            Проверить
+            ${icon("check")}
+          </button>
+        </div>
+      `;
+
+    return `
+      <div class="quiz-shell">
+        <div class="errors-back-row">
+          <button type="button" class="text-button" data-action="errors-back">
+            ${icon("arrow-left")}
+            К ошибкам
+          </button>
+        </div>
+        <div class="quiz-top">
+          <div>
+            <span class="quiz-kicker">${
+              isChain ? "Цепочка ошибок" : "Полный прогон"
+            } · № ${verb.number}</span>
+            <h3>Выберите три правильные формы</h3>
+          </div>
+          ${
+            isChain
+              ? `<div class="endless-stats" aria-label="Статистика цепочки ошибок" aria-live="polite">
+                  <span class="quiz-counter">Цепочка: ${session.streak}</span>
+                  <span class="quiz-counter">Рекорд: ${session.bestStreak}</span>
+                  <span class="quiz-counter">Подряд: ${wordStreak} / 10</span>
+                </div>`
+              : `<span class="quiz-counter">Слово ${number} из ${total}</span>`
+          }
+        </div>
+        ${
+          isChain
+            ? '<div class="endless-divider" aria-hidden="true"></div>'
+            : `<div class="quiz-progress" aria-hidden="true"><span style="width:${progress}%"></span></div>`
+        }
+        <div class="quiz-prompt triple-prompt">
+          <p class="triple-prompt-label">Русское слово</p>
+          <div class="triple-prompt-word">${escapeHtml(verb.translation)}</div>
+          <p class="triple-prompt-hint">Infinitive · Past Simple · Participle II</p>
+        </div>
+        <div class="triple-meta">
+          <p>${
+            checked
+              ? session.currentCorrect
+                ? "Комплект собран верно."
+                : "Посмотрите на правильные варианты."
+              : "Отметьте три карточки и проверьте себя."
+          }</p>
+          <p class="triple-counter" aria-live="polite">Выбрано ${selected.length} из 3</p>
+        </div>
+        <div class="triple-options" role="group" aria-label="Варианты форм">${optionsHTML}</div>
+        ${feedback}
+        ${actions}
+      </div>
+    `;
+  }
+
+  function toggleErrorTripleOption(optionIndex) {
+    const session = state.errors;
+    if (!session || session.format !== "triples" || session.checked) return;
+    if (session.stage !== "diagnostic" && session.stage !== "chain") return;
+    const question = session.question;
+    if (!question || optionIndex < 0 || optionIndex >= question.options.length) return;
+
+    if (session.selected.includes(optionIndex)) {
+      session.selected = session.selected.filter((index) => index !== optionIndex);
+    } else {
+      if (session.selected.length >= 3) return;
+      session.selected = [...session.selected, optionIndex];
+    }
+    renderErrors({ focusOptionIndex: optionIndex });
+  }
+
+  function checkErrorTriples() {
+    const session = state.errors;
+    if (!session || session.format !== "triples" || session.checked) return;
+    if (session.stage !== "diagnostic" && session.stage !== "chain") return;
+    if (session.selected.length !== 3) {
+      showToast("Выберите ровно три формы");
+      return;
+    }
+    const question = session.question;
+    const verb = currentErrorVerb();
+    if (!question || !verb) return;
+
+    const correctIndices = question.options
+      .map((option, index) => (option.isCorrect ? index : -1))
+      .filter((index) => index !== -1)
+      .sort((a, b) => a - b);
+    const selectedIndices = [...session.selected].sort((a, b) => a - b);
+    const isCorrect =
+      correctIndices.length === selectedIndices.length &&
+      correctIndices.every((index, position) => index === selectedIndices[position]);
+
+    session.checked = true;
+    session.currentCorrect = isCorrect;
+    recordErrorOutcome(verb, isCorrect);
+    renderErrors({ focusNext: true });
+    announce(
+      isCorrect
+        ? session.mastered
+          ? "Все три формы выбраны правильно. Слово убрано из цепочки."
+          : "Все три формы выбраны правильно."
+        : `Неверно. Правильные формы: ${verb.inf}, ${verb.past}, ${verb.pp}.`
+    );
+  }
+
+  function recordErrorOutcome(verb, allCorrect) {
+    const session = state.errors;
+    if (session.stage === "diagnostic") {
+      if (allCorrect) session.correct += 1;
+      else session.wrong.push(verb.number);
+    } else if (session.stage === "chain") {
+      const data = errorRangeData();
+      session.mastered = false;
+      if (allCorrect) {
+        session.streak += 1;
+        session.bestStreak = Math.max(session.bestStreak, session.streak);
+        if (data) {
+          data.streaks = data.streaks || {};
+          const wordStreak = (data.streaks[verb.number] || 0) + 1;
+          data.streaks[verb.number] = Math.min(10, wordStreak);
+          if (wordStreak >= 10) {
+            data.numbers = data.numbers.filter((number) => number !== verb.number);
+            session.mastered = true;
+          }
+          if (session.bestStreak > data.best) data.best = session.bestStreak;
+          persistState();
+        }
+      } else {
+        session.streak = 0;
+        if (data) {
+          data.streaks = data.streaks || {};
+          data.streaks[verb.number] = 0;
+          persistState();
+        }
+      }
+    }
+  }
+
   function finishErrorCheck(revealed = false) {
     const session = state.errors;
     if (!session || (session.stage !== "diagnostic" && session.stage !== "chain")) return;
@@ -3084,30 +3417,16 @@
 
     session.checked = true;
     const allCorrect = session.infOk && session.pastOk && session.ppOk;
-
-    if (session.stage === "diagnostic") {
-      if (allCorrect) session.correct += 1;
-      else session.wrong.push(verb.number);
-    } else if (session.stage === "chain") {
-      if (allCorrect) {
-        session.streak += 1;
-        session.bestStreak = Math.max(session.bestStreak, session.streak);
-        const data = errorRangeData();
-        if (data && session.bestStreak > data.best) {
-          data.best = session.bestStreak;
-          persistState();
-        }
-      } else {
-        session.streak = 0;
-      }
-    }
+    recordErrorOutcome(verb, allCorrect);
 
     renderErrors({ focusNext: true });
     announce(
       revealed
         ? `Правильный ответ: ${verb.inf}, ${verb.past}, ${verb.pp}.`
         : allCorrect
-          ? "Все три формы верны."
+          ? session.mastered
+            ? "Все три формы верны. Слово убрано из цепочки."
+            : "Все три формы верны."
           : `Правильный ответ: ${verb.inf}, ${verb.past}, ${verb.pp}.`
     );
   }
@@ -3115,7 +3434,10 @@
   function nextErrors() {
     const session = state.errors;
     if (!session || !session.checked) return;
-    const allCorrect = session.infOk && session.pastOk && session.ppOk;
+    const allCorrect =
+      session.format === "triples"
+        ? session.currentCorrect
+        : session.infOk && session.pastOk && session.ppOk;
 
     if (session.stage === "diagnostic") {
       if (session.index + 1 < session.queue.length) {
@@ -3125,11 +3447,19 @@
         session.pastOk = false;
         session.ppOk = false;
         session.draft = blankErrorDraft();
-        renderErrors({ focusInput: true });
+        prepareErrorQuestion();
+        renderErrors(
+          session.format === "triples" ? { focusOption: true } : { focusInput: true }
+        );
         return;
       }
       const numbers = [...new Set(session.wrong)];
-      state.errorData[state.range] = { ran: true, numbers, best: 0 };
+      state.errorData[ERROR_SCOPE] = {
+        ran: true,
+        numbers,
+        best: 0,
+        streaks: {},
+      };
       persistState();
       session.stage = "diagnostic-result";
       renderErrors({ focusHeading: true });
@@ -3137,21 +3467,37 @@
     }
 
     if (session.stage === "chain") {
-      if (!allCorrect) {
+      if (session.mastered) {
+        const mastered = currentErrorVerb();
+        if (mastered) {
+          session.queue.splice(session.index, 1);
+          const data = errorRangeData();
+          if (data && data.streaks) delete data.streaks[mastered.number];
+        }
+        if (!session.queue.length) {
+          session.stage = "chain-result";
+          persistState();
+          renderErrors({ focusHeading: true });
+          return;
+        }
+        if (session.index >= session.queue.length) session.index = 0;
+      } else if (!allCorrect) {
         session.index = 0;
       } else if (session.index + 1 < session.queue.length) {
         session.index += 1;
       } else {
-        session.stage = "chain-result";
-        renderErrors({ focusHeading: true });
-        return;
+        session.index = 0;
       }
+      session.mastered = false;
       session.checked = false;
       session.infOk = false;
       session.pastOk = false;
       session.ppOk = false;
       session.draft = blankErrorDraft();
-      renderErrors({ focusInput: true });
+      prepareErrorQuestion();
+      renderErrors(
+        session.format === "triples" ? { focusOption: true } : { focusInput: true }
+      );
     }
   }
 
@@ -3214,7 +3560,6 @@
 
   function errorChainResultHTML() {
     const session = state.errors;
-    const total = session.queue.length;
     return `
       <section class="result-shell" aria-labelledby="errors-chain-result-title">
         ${confettiMarkup(24)}
@@ -3225,13 +3570,13 @@
           </div>
           <div class="result-copy">
             <p class="eyebrow">Ошибки · цепочка</p>
-            <h3 id="errors-chain-result-title" tabindex="-1">Цепочка пройдена.</h3>
-            <p>Ошибок в цепочке: ${total}. Рекорд цепочки — ${session.bestStreak}.</p>
+            <h3 id="errors-chain-result-title" tabindex="-1">Все ошибки разобраны.</h3>
+            <p>В цепочке не осталось ошибок. Рекорд цепочки — ${session.bestStreak}.</p>
           </div>
         </div>
         <div class="result-actions">
-          <button type="button" class="btn btn-primary btn-large" data-action="errors-start-chain">
-            Ещё раз
+          <button type="button" class="btn btn-primary btn-large" data-action="errors-start-diagnostic">
+            Прогнать заново
             ${icon("repeat")}
           </button>
           <button type="button" class="btn btn-secondary btn-large" data-action="errors-back">
@@ -3251,12 +3596,25 @@
       panel.innerHTML = errorStartHTML();
       if (options.focusStart) {
         focusAfterRender("#panel-errors .practice-actions .btn-primary");
+      } else if (options.focusFormat) {
+        focusAfterRender(
+          `#panel-errors .error-format-button[data-format="${options.focusFormat}"]`
+        );
       }
       return;
     }
     if (stage === "diagnostic" || stage === "chain") {
       panel.innerHTML = errorPlayingHTML();
-      if (options.focusInput) focusAfterRender("#panel-errors .writing-fields input");
+      if (options.focusInput && state.errors.format !== "triples") {
+        focusAfterRender("#panel-errors .writing-fields input");
+      }
+      if (options.focusOptionIndex !== undefined) {
+        focusAfterRender(
+          `#panel-errors [data-action="errors-triple-toggle"][data-option="${options.focusOptionIndex}"]`
+        );
+      } else if (options.focusOption) {
+        focusAfterRender('#panel-errors [data-action="errors-triple-toggle"]');
+      }
       if (options.focusNext) focusAfterRender('#panel-errors [data-action="errors-next"]');
       return;
     }
@@ -3618,6 +3976,16 @@
       return;
     }
 
+    if (action === "errors-format") {
+      const format = element.dataset.format;
+      if (ERROR_FORMATS.includes(format)) {
+        state.errorFormat = format;
+        persistState();
+        renderErrors({ focusFormat: format });
+      }
+      return;
+    }
+
     if (action === "errors-start-diagnostic") {
       startErrorDiagnostic();
       return;
@@ -3630,6 +3998,16 @@
 
     if (action === "errors-reveal") {
       finishErrorCheck(true);
+      return;
+    }
+
+    if (action === "errors-triple-toggle") {
+      toggleErrorTripleOption(Number(element.dataset.option));
+      return;
+    }
+
+    if (action === "errors-triple-check") {
+      checkErrorTriples();
       return;
     }
 
@@ -3918,6 +4296,7 @@
       state.writeBest = fresh.writeBest;
       state.writeStreakBest = fresh.writeStreakBest;
       state.errorData = fresh.errorData;
+      state.errorFormat = fresh.errorFormat;
       resetErrors();
       syncFlashcardFlip();
       renderAll();

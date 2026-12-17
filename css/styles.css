@@ -5963,3 +5963,44 @@ body[data-trainer="past"] .header-actions {
 .errors-back-row .text-button {
   padding-left: 0;
 }
+
+.error-format-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.error-format-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.error-format-button {
+  padding: 8px 14px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 750;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.error-format-button:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.error-format-button.is-active {
+  color: var(--surface);
+  background: var(--ink);
+  border-color: var(--ink);
+}
